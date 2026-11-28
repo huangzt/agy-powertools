@@ -261,6 +261,14 @@ test('installProjectPathMenu injects Copy Project Path into project menu, copies
   handle.scanRoot(convoMenu);
   assert.equal(convoMenu.querySelectorAll('[data-testid="agy-copy-project-path-item"]').length, 0);
 
+  // Hover toggles data-highlighted on injected item and clears sibling highlight
+  menu.children[0].setAttribute('data-highlighted', '');
+  injectedAll[0].dispatchEvent({ type: 'mouseenter' });
+  assert.equal(injectedAll[0].hasAttribute('data-highlighted'), true);
+  assert.equal(menu.children[0].hasAttribute('data-highlighted'), false);
+  injectedAll[0].dispatchEvent({ type: 'mouseleave' });
+  assert.equal(injectedAll[0].hasAttribute('data-highlighted'), false);
+
   // Clicking injected item copies path silently without showing a toast notification
   injectedAll[0].dispatchEvent({ type: 'click', preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {} });
   await new Promise(resolve => setTimeout(resolve, 10));
