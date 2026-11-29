@@ -13,7 +13,7 @@
     <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WSL2-475569" height="20" alt="Platform" />
   </p>
   <!-- plugin-badges:end -->
-  <p><a href="../README.md">简体中文</a> | <strong>繁體中文</strong> | <a href="../README_EN.md">English</a> | <a href="README_FR.md">Français</a> | <a href="README_JA.md">日本語</a> | <a href="README_KO.md">한국어</a> | <a href="README_DE.md">Deutsch</a> | <a href="README_ES.md">Español</a> | <a href="README_RU.md">Русский</a> | <a href="README_VI.md">Tiếng Việt</a> | <a href="README_PT_BR.md">Português (BR)</a></p>
+  <p><a href="../README.md">简体中文</a> | <strong>繁體中文</strong> | <a href="../README_EN.md">English</a> | <a href="README_FR.md">Français</a> | <a href="README_JA.md">日本語</a> | <a href="README_KO.md">한국어</a> | <a href="README_DE.md">Deutsch</a> | <a href="README_ES.md">Español</a> | <a href="README_RU.md">Русский</a> | <a href="README_VI.md">Tiếng Việt</a> | <a href="README_PT_BR.md">Português (BR)</a> | <a href="README_TR.md">Türkçe</a></p>
   <p>
     <a href="#介面預覽">介面預覽</a> |
     <a href="#主要功能">主要功能</a> |
@@ -223,6 +223,26 @@ sh ./install.sh
 ---
 
 ## 更新日誌
+
+### v2.17.3
+- **新增輸入框貼上長文本自動轉為原生 `.txt` 附件（closes #135）**：在「統計與增強 -> 會話增強」新增預設關閉的「貼上長文本自動轉為附件」開關及可設定觸發閾值（`1,000` / `2,000` / `4,000` / `8,000` 字元）；開啟後於主/子智能體輸入框貼上超長日誌或程式碼自動轉為 Antigravity 原生 `pasted-N.txt` 附件（僅存於會話私有 `.user_uploaded/` 目錄，不污染專案工作區與 Git），內建超過 1MB / 已滿 5 個附件 / 含圖片檔案 / SSH 受限時自動回退原生貼上，以及異常全文恢復保底機制。
+- **新增多裝置用量同步與概覽裝置分布（整合並加固 PR #140，感謝 `@oxibys`）**：在「系統與維護」新增預設關閉的「多裝置用量同步」，支援透過共享目錄或 SSH 彙總多台裝置的請求與費用統計（不傳輸聊天正文），同步新增概覽頁「裝置分布」圓環與裝置篩選、請求表裝置標記以及命令列 [scripts/sync.mjs](../scripts/sync.mjs)；加固關閉狀態零 I/O 與零 SSH 掃描、`sync.status` 全非同步非阻塞防 SMB/NAS 卡頓、對端 JSON 白名單校驗與路徑防護、`retryErrors` 與 `CHECKPOINT` 壓縮相容、接入 [atomic-fs.mjs](../lib/atomic-fs.mjs) 原子寫入與全 12 語種對齊。
+- **新增免 TUN 代理「一鍵自動檢測本機代理」（參考並精簡重寫 PR #155，感謝 `@x1han`）**：新增純非同步 [proxy-detect.mjs](../lib/proxy-detect.mjs)，僅在點擊「帳號與代理 -> 網路代理」中的「自動檢測」時按需探測系統代理（Windows 完整路徑 `reg.exe`、macOS `scutil`、Linux `gsettings` 手動模式、WSL2 宿主機）、環境變數與 6 個常見代理埠（避開 `8080`/`8888` 開發伺服器），全部經真實 TLS+HTTPS 連通校驗杜絕誤判；切換至不同 `host:port` 候選項時強制清空舊 `authDraft` 防止憑證跨代理外洩，並完整覆蓋 12 種介面語言。
+
+### v2.17.2
+- **修正意圖預測未捕獲異常導致伴生程序崩潰及推理模型相容性（closes #152）**：修正 [intent-predictor.mjs](../lib/intent-predictor.mjs) 取消或請求失敗時 `.finally()` 衍生拒絕引發的 Node 24 伴生程序崩潰；`maxTokens` 由 `70` 提升至 `256`、禁止快取空結果並自動剝離 `<think>`/`<thought>` 區塊；[ai-provider.mjs](../lib/ai-provider.mjs) 支援省略 `temperature` 並在介面因 `temperature` 回傳 HTTP 400 時自動無參數重試一次；思維翻譯手動模式下按鈕自動置頂顯示，無需捲動長思考區塊。
+- **右側「任務進度」重構並即時解析原生 `update_steps` 清單（closes #139）**：[progress.mjs](../lib/progress.mjs) 解析 `PLANNER_RESPONSE` 中的 `update_steps`（相容 JSON 字串與陣列、對應全部 5 種狀態並與 `task.md` 依最新時間共存、未完成清單跨輪續接）；[native-panels.js](../lib/native-panels.js) 保留無外環純 3D 粒子球，新增 20 點微距點陣膠囊進度條、對齊 Antigravity 原生單色清單圖示（非執行態暫停步驟自動切為雙豎線 `pause` 替代靜止缺口圓），有步驟清單時預設將工具軌跡收納至底部 `工具呼叫 N >` 點擊就地展開。
+- **統計並計價 `CHECKPOINT` 上下文壓縮請求（整合並精修 PR #161，感謝 `@csszyft`）**：[database.mjs](../lib/database.mjs)、[analytics.mjs](../lib/analytics.mjs)、[dashboard.mjs](../lib/dashboard.mjs) 與 [session-parser.mjs](../lib/session-parser.mjs) 將真實上下文壓縮請求（`kind: 'compaction'`）納入用量、估算費用與額度估算，補齊真實模型列舉並依前序生成確定性備援、排除壓縮預填充對正常解碼速度 `avgTps` 的拉低、維持單輪費用與 Token 一致，並在請求表展示 `.pt-compaction-tag` 標記與 12 語種懸停明細。
+- **全倉原子寫入加固、安全加固與代理/更新/macOS 穩定性修正**：
+  - **唯一暫存檔原子寫入（closes #144）**：新增共用 [atomic-fs.mjs](../lib/atomic-fs.mjs)（`${filePath}.${pid}.${uuid}.tmp` + `wx` 獨佔建立 + Windows 重新命名重試 + `finally` 清理），全倉 10 處設定與快取寫入統一遷移，根治多 sidecar 並行 `ENOENT`。
+  - **本機輔助頁驗證 fail-closed（closes #146）**：[sidecar-ui.mjs](../lib/sidecar-ui.mjs) 在 `token` 缺失或為空白時對 `/api/*` 一律回傳 `401`，並改用 `crypto.timingSafeEqual` 常數時間校驗。
+  - **共享代理檢查更新 Web Releases 備援（closes #151，整合 PR #153，感謝 `@BlankXP`）**：GitHub API 觸發 403/429 限流時自動備援至嚴格校驗網域、重新導向與 4KB `.sha256` 上限的 Web Releases 通道，保留同版本已快取更新日誌並全鏈路多語言化 `RATE_LIMITED` 提示。
+  - **代理自動重啟熔斷死鎖修正（closes #141）**：修正偵錯埠就緒誤清除 `lastProxyAutoRelaunchAt` 導致的死鎖，導入 30 分鐘熔斷自動衰減 TTL、修改代理或手動重啟自動清零並在設定頁透出熔斷狀態提示。
+  - **macOS Helper 誤判修正（closes #157，整合並補齊 PR #158，感謝 `@xiaozixiaobei`）**：在 `resolveMacSourceApp` 與 `resolveAntigravityExecutable` 兩處統一過濾 `Antigravity Helper.app` 與 `Contents/Frameworks` 內嵌套件。
+- **互動體驗打磨與多語言擴展**：
+  - **新增土耳其語（`tr`）支援，擴展至 12 種介面語言（整合並補齊 PR #142，感謝 `@brhnshn`）**：補齊全部 9 個外部語言包 100% 詞條對齊、土語翻譯偵測、重建含 `tr` 的日曆元件 [lib/calendar-vendor.js](../lib/calendar-vendor.js)、新增 [docs/README_TR.md](README_TR.md) 並更新全部 12 份 README 頂部語言切換列。
+  - **行內步驟與命令摘要翻譯（整合並加固 PR #143，closes #145，整合 PR #156；感謝 `@Hi-Jiajun`、`@oxibys`）**：在思維翻譯下新增預設關閉的「同步翻譯步驟與命令摘要」（`betaActivityTranslate`）子開關與批次翻譯通道（關閉零開銷、保護原文屬性、AI 並行限流），同步補齊遺漏的子智能體與 Swarm 12 語種靜態翻譯；補齊方案升級提示 12 語種翻譯並支援 `custom-i18n.json` 變更 4 秒自動熱重載；修正分支會話預設標題與規則中硬編碼中文。
+  - **浮動視窗微互動與狀態修正**：精選吸收 `PR #149`（感謝 `@zhangr930103`）兩項微互動——速度統計浮動視窗新增最近 14 次請求吞吐折線圖與懸停準星、上下文浮動視窗新增堆疊條與圖例雙向懸停高亮及本步快取雙色拆分條；帳號額度浮動視窗進度條最佳化為更俐落清晰的 6px 圓角直線進度條；概覽頁切換非自訂週期自動持久化為預設週期（closes #160）；側邊欄流光同步感知執行中的側邊對話（Side Question）與子智能體（closes #150）。
 
 ### v2.17.1
 - **輸入框額度指示器支援同心雙環同時顯示 5 小時與週限額（closes #136，吸收 PR #137 思路，感謝 `@CryingCamel`）**：在「設定 -> 統計與增強 -> 額度週期」新增 `5 小時 + 週限額` 選項；採用單一統一按鈕與 `17x17` Apple 風格同心雙環 SVG（外環為 5 小時限額、內環為週限額，雙環與 `94% / 77%` 雙數各自獨立語義著色，點擊開啟唯一「帳號額度」浮動視窗，單池模型自動退化為單環，相容靜謐灰、僅顯示圖示與窄欄響應式排版）。
