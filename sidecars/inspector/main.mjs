@@ -12,6 +12,7 @@ import { checkProxyPortOpen, inspectProxyRuntime } from '../../lib/proxy.mjs';
 import { startSidecarWebUi } from '../../lib/sidecar-ui.mjs';
 import { checkForUpdates } from '../../lib/updates.mjs';
 import { startUpdate, updateStatus } from '../../lib/update-manager.mjs';
+import { createForkCdpConnect } from '../../lib/fork/host-bridge.mjs';
 
 export { getAppDataDir, listRecentConversations, resolveConversationId, parseSessionData, exportTranscript };
 
@@ -92,6 +93,7 @@ if (isDirectRun) {
     dataDir: paths.data,
     fxStore,
     home: paths.home,
+    connect: createForkCdpConnect({ dataDir: paths.data, home: paths.home }),
     onDebugPortReady() {
       const wasConnected = everConnectedDebugPort;
       everConnectedDebugPort = true;

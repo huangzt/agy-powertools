@@ -11,7 +11,7 @@ import {
   normalizeAvailableModelsPayload,
   fetchRemoteAccountQuota,
   refreshAccountsRemoteQuotas
-} from '../lib/account-remote-quota.mjs';
+} from '../lib/fork/remote-quota.mjs';
 
 function makeJsonResponse(status, body) {
   const text = typeof body === 'string' ? body : JSON.stringify(body);
@@ -266,7 +266,8 @@ test('refreshAccountsRemoteQuotas updates inactive accounts without overwriting 
     };
 
     const result = await refreshAccountsRemoteQuotas({
-      accountsStore: store,
+      dataDir: dir,
+      readCredential: id => vault.readSavedRaw(id),
       fetcher,
       now: () => clock,
       staggerMs: 0
@@ -275,8 +276,9 @@ test('refreshAccountsRemoteQuotas updates inactive accounts without overwriting 
     assert.equal(result.ok, true);
     assert.equal(result.refreshed, 1);
     assert.equal(result.failed, 0);
-    assert.equal(result.activeId, activeId);
-    const updatedBackup = result.accounts.find(a => a.id === backupId);
+    const updatedList = store.list();
+    assert.equal(updatedList.activeId, activeId);
+    const updatedBackup = updatedList.accounts.find(a => a.id === backupId);
     assert.equal(updatedBackup.tier.id, 'g1-ultra-tier');
     assert.equal(updatedBackup.lastUsedAtMs, origLastUsed);
     assert.equal(updatedBackup.syncedAtMs, clock);

@@ -4,7 +4,7 @@ import {
   fileUriToDisplayPath,
   extractProjectFolderPath,
   installProjectPathMenu
-} from '../lib/native-project-path-menu.mjs';
+} from '../lib/fork/project-path-menu.mjs';
 
 test('fileUriToDisplayPath formats macOS/Linux, Windows, UNC, and SSH URIs accurately', () => {
   assert.equal(fileUriToDisplayPath('file:///Users/alice/my%20repo', { platform: 'darwin' }), '/Users/alice/my repo');
