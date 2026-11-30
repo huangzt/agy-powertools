@@ -224,6 +224,35 @@ Cada opção entra em vigor imediatamente em **Powertools -> Configurações** e
 
 ## Registro de alterações
 
+### v2.19.2
+
+**Novidades**
+- `updates` Adiciona em **Configurações -> Sobre** os dois canais de atualização "Estável" e "Beta" com comparação de pré-lançamentos SemVer 2.0, isolamento de cache por canal, retorno para "Estável" sem downgrade e selos compactos de Beta
+- `progress` Adiciona o subalternador "Mostrar esfera de status 3D" (`progressOrb`) em "Progresso de tarefas" para desativar o canvas da esfera 3D e encerrar seu loop de animação de forma limpa, sem deslocamentos de layout (#205, obrigado a @lkw0831)
+
+**Correções**
+- `updates` Recorre automaticamente ao proxy do sistema operacional (Windows/macOS/Linux) quando o proxy sem TUN do Powertools e os proxies de ambiente não estiverem definidos, com fallback automático para conexão direta caso o proxy do sistema esteja inacessível (#203, obrigado a @notsoabstract)
+- `sidebar` Corrige os cartões de prévia de resposta ao passar o mouse na barra lateral que ficavam travados abertos ao sair em até 150ms ou sobre alvos fora da linha, adicionando verificações de limites no movimento do ponteiro e limpeza de cartões órfãos (#207, obrigado a @Hibioru421)
+- `sidebar` Corrige o problema em que "Ocultar o indicador nativo de quatro pontos" não ocultava o indicador do grupo de monitoramento nem os indicadores das linhas ativas de subtarefas e subagentes (#202, obrigado a @foreverchen9)
+- `host` Adiciona impressão digital de conteúdo `bundleHash` à injeção ao vivo para que reinstalações por sobrescrita da mesma versão recarreguem a interface imediatamente sem reiniciar
+
+### v2.19.1
+
+**Novidades**
+- `custom-css` Adiciona um editor persistente de CSS personalizado (`custom.css`) opcional (desativado por padrão) com recarregamento instantâneo e assistente de prompts de IA (#184 / PR #187, obrigado a `@csszyft`)
+- `subagent` Adiciona botão flutuante "Citar" ao selecionar texto com chips de citação no campo de continuação, grupos nativos recolhíveis de ferramentas, cache LRU de detalhes com 24 itens e botão para limpar concluídos (PR #185, obrigado a `@csszyft`)
+- `subagent` Adiciona streaming SSE via API direta nos 4 protocolos com timeouts/tentativas de heartbeat e compactação automática de contexto com catálogo de janelas de contexto por modelo (PR #185, obrigado a `@csszyft`)
+- `turn-meta` Exibe o custo de turnos manuais isolados de `/compact` alinhado à direita sob o balão do usuário e filtra gerações vazias, com falha ou 429 para evitar distorções nas estimativas de compactação (PR #190, obrigado a `@csszyft`)
+- `updates` Localiza as notas de versão em **Configurações -> Sobre** para todos os 12 idiomas a partir de `docs/README_<LANG>.md` com fallback bilíngue e carregamento sob demanda não bloqueante (PR #198, obrigado a `@nhattuan612`)
+
+**Correções**
+- `update` Desacopla a validação de pacotes entre versões (`crossVersion`), exibe erros de atualização em vez de travar em "Baixando...", adiciona `update-worker.log` com falha rápida quando o worker morre e inclui um botão de fechar no banner de download da atualização (#177, #193, #197 / PR #191, obrigado a `@jakero`)
+- `subagent` Limita estritamente a visão geral à direita e a barra lateral acoplada de subagentes do Powertools à conversa ativa (ocultando automaticamente ao alternar para sessões vazias, com restauração por conversa e alternador inline "Atual / Todos"), reforça a atribuição concorrente de sessão pai, corrige o recorte dos cantos dos balões do usuário e o estouro horizontal flex, e usa ícones SVG inline para "Citar" e "Pesquisa na web"
+- `subagent` Corrige a detecção do shim global `codex.exe` do npm no Windows com dica de ACL da Store MSIX (#176 / PR #186, obrigado a `@GavinYeow123`), remove limites fixos de `maxTokens` com proteção contra raciocínio vazio (PR #178, obrigado a `@csszyft`), preserva `thoughtSignature` do Gemini e `functionCall.id` nativo com marcação explícita `syntheticId` (#181 / PR #194, obrigado a `@BigApple12138`), e permite endpoints `http://` diretos para provedores de IA personalizados (#201)
+- `ssh` & `translate` Restaura a exportação ausente `reconnectSshWindow` em `lib/native-client.js` (#170 / PR #171, obrigado a `@qimengdunjia`), `useCache`/`kind: 'title'` em `lib/translator.mjs` e a sincronização de configurações do Sidecar (PR #175, obrigado a `@everlst`)
+- `accounts` Reforça a segurança do reinício no Windows (verificações de Junction/reparse-point, validação de recibo, mutex `runSwitchExclusive` e distinção do código Win32 `1168`) e preserva rascunhos não enviados do campo de entrada entre reinícios de troca de conta sem VBScript (#188 / PR #189, obrigado a `@csszyft`)
+- `ui` & `i18n` Remove títulos de seção duplicados nas configurações Beta ("Tradução" / "Assistência e agentes"), corrige o corte por flex-shrink nas configurações do QuickPopover, corrige a sobreposição das colunas de data/hora e modelo na tabela "Solicitações" em todos os idiomas (PR #199, obrigado a `@jakero`) e completa as traduções ausentes da interface nativa em todos os 12 idiomas (PR #192, obrigado a `@Assistest`)
+
 ### v2.19.0
 
 **Novidades**

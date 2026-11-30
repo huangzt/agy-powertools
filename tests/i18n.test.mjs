@@ -28,6 +28,236 @@ test('native settings translations preserve product names and English input term
  assert.equal(t('Turbo','zh-CN'),'Turbo');assert.equal(t('当前会话','en'),'Current conversation');
 });
 
+test('WSL 环境提示随语言切换并保留发行版名称', () => {
+  const title = 'Windows Subsystem for Linux';
+  const description = 'Run the app against a Linux environment. Connecting relaunches the app into the selected WSL distro.';
+  const makeNode = (text, excluded = false) => ({
+    nodeType: 3, nodeValue: text, isConnected: true,
+    parentElement: { closest: selector => excluded && selector.includes('[data-testid="user-input-step"]') }
+  });
+  const nodes = [makeNode(title), makeNode(description), makeNode('Ubuntu'), makeNode(description, true)];
+  let observerCallback;
+  const document = {
+    nodeType: 9,
+    createTreeWalker() { let i = 0; return { nextNode: () => nodes[i++] || null }; },
+    querySelectorAll: () => []
+  };
+  const context = vm.createContext({
+    document, NodeFilter: { SHOW_TEXT: 4 }, __agyToZhTw: toZhTw,
+    __agyInitialSettings: { language: 'zh-CN' },
+    MutationObserver: class { constructor(callback) { observerCallback = callback; } observe() {} disconnect() {} }
+  });
+  vm.runInContext(readFileSync('lib/native-i18n.js', 'utf8'), context);
+
+  const simplified = ['适用于 Linux 的 Windows 子系统', '在 Linux 环境中运行应用。连接后，应用将重新启动并进入所选的 WSL 发行版。'];
+  assert.deepEqual(nodes.map(node => node.nodeValue), [...simplified, 'Ubuntu', description]);
+  const inserted = makeNode(description);
+  nodes.push(inserted);
+  observerCallback([{ type: 'childList', target: { nodeType: 1, closest: () => null }, addedNodes: [inserted] }]);
+  assert.equal(inserted.nodeValue, simplified[1]);
+
+  context.__agyLocalization.apply('zh-TW', false);
+  assert.deepEqual(nodes.map(node => node.nodeValue), [...simplified.map(toZhTw), 'Ubuntu', description, toZhTw(simplified[1])]);
+  context.__agyLocalization.apply('en', false);
+  assert.deepEqual(nodes.map(node => node.nodeValue), [title, description, 'Ubuntu', description, description]);
+  for (const language of SUPPORTED_LANGUAGES) {
+    const pack = getLocalePack(language);
+    if (!pack) continue;
+    context.__agyLocalePack = pack;
+    context.__agyLocalization.apply(language, false);
+    assert.deepEqual(nodes.map(node => node.nodeValue), [pack.entries[title], pack.entries[description], 'Ubuntu', description, pack.entries[description]]);
+  }
+  context.__agyLocalization.apply('zh-CN', false);
+  context.__agyLocalization.dispose();
+  assert.deepEqual(nodes.map(node => node.nodeValue), [title, description, 'Ubuntu', description, description]);
+});
+
+test('设置和自动化空状态中的文案随语言切换', () => {
+  const entries = [
+    ['Enter always submits. This adds a second shortcut.', '按 Enter 始终提交，此设置可添加第二个快捷键。'],
+    ['Terminal: Add to Chat', '终端：添加到聊天'],
+    ['Terminal: Select All', '终端：全选'],
+    ["Run a prompt on a schedule, like a morning summary of yesterday's changes. Runs show up here.", '按计划运行提示词，例如每天早上汇总昨天的变更。运行记录会显示在这里。'],
+    ['Settings for conversations outside of projects.', '未关联项目的会话设置。']
+  ];
+  const parent = { closest: () => null, matches: () => false };
+  const nodes = entries.map(([text]) => ({ nodeType: 3, nodeValue: text, isConnected: true, parentElement: parent }));
+  const heading = { closest: () => null, matches: selector => selector === '[data-testid="sidecar-list-empty"] > p:first-child' };
+  const parts = ['No ', 'automations', ' yet'].map(text => ({ nodeType: 3, nodeValue: text, isConnected: true, parentElement: heading }));
+  heading.childNodes = [parts[0], { nodeType: 8 }, parts[1], { nodeType: 8 }, parts[2]];
+  const unrelated = ['No ', 'automations', ' yet'].map(text => ({ nodeType: 3, nodeValue: text, isConnected: true, parentElement: parent }));
+  nodes.push(...parts, ...unrelated);
+  let observerCallback;
+  const document = {
+    nodeType: 9,
+    createTreeWalker() { let i = 0; return { nextNode: () => nodes[i++] || null }; },
+    querySelectorAll: () => []
+  };
+  const context = vm.createContext({
+    document, NodeFilter: { SHOW_TEXT: 4 }, __agyToZhTw: toZhTw,
+    __agyInitialSettings: { language: 'zh-CN' },
+    MutationObserver: class { constructor(callback) { observerCallback = callback; } observe() {} disconnect() {} }
+  });
+  vm.runInContext(readFileSync('lib/native-i18n.js', 'utf8'), context);
+  assert.deepEqual(nodes.slice(0, entries.length).map(node => node.nodeValue), entries.map(([, translation]) => translation));
+  assert.equal(parts.map(node => node.nodeValue).join(''), '暂无自动化任务');
+  assert.equal(context.__agyLocalization.originalText(heading), 'No automations yet');
+  assert.equal(unrelated.map(node => node.nodeValue).join(''), 'No automations yet');
+  const dynamicHeading = { closest: () => null, matches: selector => selector === '[data-testid="sidecar-list-empty"] > p:first-child' };
+  const dynamicParts = ['No ', 'automations', ' yet'].map(text => ({ nodeType: 3, nodeValue: text, isConnected: true, parentElement: dynamicHeading }));
+  dynamicHeading.childNodes = dynamicParts;
+  nodes.push(...dynamicParts);
+  observerCallback([{ type: 'childList', target: { nodeType: 1, closest: () => null }, addedNodes: dynamicParts }]);
+  assert.equal(dynamicParts.map(node => node.nodeValue).join(''), '暂无自动化任务');
+  context.__agyLocalization.apply('zh-TW', false);
+  assert.equal(parts.map(node => node.nodeValue).join(''), '暫無自動化任務');
+  for (const language of SUPPORTED_LANGUAGES) {
+    const pack = getLocalePack(language);
+    if (!pack) continue;
+    context.__agyLocalePack = pack;
+    context.__agyLocalization.apply(language, false);
+    assert.equal(parts.map(node => node.nodeValue).join(''), pack.entries['No automations yet']);
+    assert.equal(dynamicParts.map(node => node.nodeValue).join(''), pack.entries['No automations yet']);
+  }
+  context.__agyLocalization.apply('en', false);
+  assert.deepEqual(parts.map(node => node.nodeValue), ['No ', 'automations', ' yet']);
+  assert.deepEqual(dynamicParts.map(node => node.nodeValue), ['No ', 'automations', ' yet']);
+  assert.deepEqual(nodes.slice(0, entries.length).map(node => node.nodeValue), entries.map(([source]) => source));
+  context.__agyLocalization.apply('zh-CN', false);
+  // If React reuses the split heading with a different entity, sibling parts restore cleanly
+  dynamicParts[1].nodeValue = 'workflows';
+  observerCallback([{ type: 'characterData', target: dynamicParts[1] }]);
+  assert.deepEqual(dynamicParts.map(node => node.nodeValue), ['No ', 'workflows', ' yet']);
+  context.__agyLocalization.dispose();
+  assert.deepEqual(parts.map(node => node.nodeValue), ['No ', 'automations', ' yet']);
+});
+
+test('侧栏收起和模型切换提示随语言翻译', () => {
+  const entries = [
+    ['Show Less', '收起'],
+    ['Applies to /btw and messages sent after this turn', '适用于 /btw 和本轮结束后发送的消息'],
+    ['Applies to messages sent after this turn', '适用于本轮结束后发送的消息']
+  ];
+  const makeNode = (text, area = '') => ({
+    nodeType: 3, nodeValue: text, isConnected: true,
+    parentElement: { closest: selector => (area === 'protected' && selector.includes('[data-testid="user-input-step"]')) || (area === 'button' && selector.split(',').includes('button')) ? {} : null }
+  });
+  const nodes = entries.map(([source], i) => makeNode(source, i === 0 ? 'button' : ''));
+  nodes.push(makeNode('Show Less', 'protected'), makeNode('Show Less'));
+  let observerCallback;
+  const document = {
+    nodeType: 9,
+    createTreeWalker() { let i = 0; return { nextNode: () => nodes[i++] || null }; },
+    querySelectorAll: () => []
+  };
+  const context = vm.createContext({ document, NodeFilter: { SHOW_TEXT: 4 }, __agyToZhTw: toZhTw,
+    __agyInitialSettings: { language: 'zh-CN' }, MutationObserver: class { constructor(callback) { observerCallback = callback; } observe() {} disconnect() {} } });
+  vm.runInContext(readFileSync('lib/native-i18n.js', 'utf8'), context);
+  assert.deepEqual(nodes.map(node => node.nodeValue), [...entries.map(([, translated]) => translated), 'Show Less', 'Show Less']);
+  const tooltip = makeNode(entries[1][0]);
+  nodes.push(tooltip);
+  observerCallback([{ type: 'childList', target: { nodeType: 1, closest: () => null }, addedNodes: [tooltip] }]);
+  assert.equal(tooltip.nodeValue, entries[1][1]);
+  context.__agyLocalization.apply('zh-TW', false);
+  assert.deepEqual(nodes.map(node => node.nodeValue), [...entries.map(([, translated]) => toZhTw(translated)), 'Show Less', 'Show Less', toZhTw(entries[1][1])]);
+  context.__agyLocalization.apply('en', false);
+  assert.deepEqual(nodes.map(node => node.nodeValue), [...entries.map(([source]) => source), 'Show Less', 'Show Less', entries[1][0]]);
+  assert.equal(context.__agyI18n.t('收起', 'en'), 'See less');
+});
+
+test('终端快捷键行翻译但终端输出保持原样', () => {
+  const makeNode = (text, testId) => ({
+    nodeType: 3, nodeValue: text, isConnected: true,
+    parentElement: { closest: selector => selector.includes('[data-testid*="terminal"]') && testId.includes('terminal') && !selector.includes(`:not([data-testid="${testId}"])`) ? {} : null }
+  });
+  const nodes = [
+    makeNode('Terminal: Add to Chat', 'shortcut-row-terminal.sendSelectionToAgent'),
+    makeNode('Terminal: Select All', 'shortcut-row-terminalSelectAll'),
+    makeNode('Terminal: Add to Chat', 'terminal-output'),
+    makeNode('Terminal: Select All', 'terminal-output')
+  ];
+  let observerCallback;
+  const document = {
+    nodeType: 9,
+    createTreeWalker() { let i = 0; return { nextNode: () => nodes[i++] || null }; },
+    querySelectorAll: () => []
+  };
+  const context = vm.createContext({ document, NodeFilter: { SHOW_TEXT: 4 }, __agyToZhTw: toZhTw,
+    __agyInitialSettings: { language: 'zh-CN' }, MutationObserver: class { constructor(callback) { observerCallback = callback; } observe() {} disconnect() {} } });
+  vm.runInContext(readFileSync('lib/native-i18n.js', 'utf8'), context);
+  assert.deepEqual(nodes.map(node => node.nodeValue), ['终端：添加到聊天', '终端：全选', 'Terminal: Add to Chat', 'Terminal: Select All']);
+  const inserted = makeNode('Terminal: Select All', 'shortcut-row-terminalSelectAll');
+  nodes.push(inserted);
+  observerCallback([{ type: 'childList', target: { nodeType: 1, closest: () => null }, addedNodes: [inserted] }]);
+  assert.equal(inserted.nodeValue, '终端：全选');
+  context.__agyLocalization.apply('zh-TW', false);
+  assert.deepEqual(nodes.map(node => node.nodeValue), ['終端：新增到聊天', '終端：全選', 'Terminal: Add to Chat', 'Terminal: Select All', '終端：全選']);
+  context.__agyLocalization.apply('en', false);
+  assert.deepEqual(nodes.map(node => node.nodeValue), ['Terminal: Add to Chat', 'Terminal: Select All', 'Terminal: Add to Chat', 'Terminal: Select All', 'Terminal: Select All']);
+});
+
+test('删除项目提示保留项目名称并翻译动态会话数量', () => {
+  const nodes = [];
+  const makeNode = (text, parentElement) => {
+    const node = { nodeType: 3, nodeValue: text, isConnected: true, parentElement };
+    nodes.push(node);
+    return node;
+  };
+  const makeRow = (name, count) => {
+    const row = { querySelector: selector => selector === '[data-testid="delete-project-button"]' ? {} : null };
+    const content = { parentElement: row };
+    const description = { tagName: 'SPAN', closest: selector => selector === 'div' ? content : null };
+    const strong = () => ({ nodeType: 1, tagName: 'STRONG', parentElement: description, closest: description.closest });
+    const project = strong(), conversations = strong();
+    const parts = [makeNode('Permanently delete', description), makeNode(' ', description), makeNode(name, project)];
+    description.children = [project];
+    description.childNodes = [parts[0], parts[1], project];
+    if (count !== null) {
+      parts.push(makeNode(' including ', description), makeNode(count, conversations));
+      description.children.push(conversations);
+      description.childNodes.push(parts[3], conversations);
+    }
+    parts.push(makeNode('.', description));
+    description.childNodes.push(parts.at(-1));
+    return parts;
+  };
+  const label = makeNode('Delete project', { closest: () => null });
+  const parts = makeRow('Settings', '5 active conversations');
+  const mixed = makeRow('AI', '1 active conversation and 2 archived conversations');
+  const archived = makeRow('Docs', '1 archived conversation');
+  const empty = makeRow('Work', null);
+  const button = { closest: () => null, matches: selector => selector === '[data-testid="delete-project-button"]' };
+  const buttonParts = [makeNode('Delete ', button), makeNode('Project', button)];
+  button.childNodes = [buttonParts[0], { nodeType: 8 }, buttonParts[1]];
+  const document = {
+    nodeType: 9,
+    createTreeWalker() { let i = 0; return { nextNode: () => nodes[i++] || null }; },
+    querySelectorAll: () => []
+  };
+  let observerCallback;
+  const context = vm.createContext({ document, NodeFilter: { SHOW_TEXT: 4 }, __agyToZhTw: toZhTw,
+    __agyInitialSettings: { language: 'zh-CN' }, MutationObserver: class { constructor(callback) { observerCallback = callback; } observe() {} disconnect() {} } });
+  vm.runInContext(readFileSync('lib/native-i18n.js', 'utf8'), context);
+  const value = items => items.map(node => node.nodeValue).join('');
+  assert.equal(label.nodeValue, '删除项目');
+  assert.equal(value(parts), '永久删除 Settings，包括 5 个活动会话。');
+  assert.equal(value(mixed), '永久删除 AI，包括 1 个活动会话和 2 个已归档会话。');
+  assert.equal(value(archived), '永久删除 Docs，包括 1 个已归档会话。');
+  assert.equal(value(empty), '永久删除 Work。');
+  assert.equal(value(buttonParts), '删除项目');
+  assert.equal(context.__agyLocalization.originalText(button), 'Delete Project');
+  assert.equal(context.__agyI18n.t('删除项目', 'en'), 'Delete Project');
+  parts[4].nodeValue = '6 active conversations';
+  observerCallback([{ type: 'characterData', target: parts[4] }]);
+  assert.equal(value(parts), '永久删除 Settings，包括 6 个活动会话。');
+  context.__agyLocalization.apply('zh-TW', false);
+  assert.equal(value(parts), '永久刪除 Settings，包括 6 個活動會話。');
+  context.__agyLocalization.apply('en', false);
+  assert.equal(value(parts), 'Permanently delete Settings including 6 active conversations.');
+  assert.equal(value(buttonParts), 'Delete Project');
+  assert.equal(label.nodeValue, 'Delete project');
+});
+
 test('Traditional Chinese (zh-TW) uses Taiwan IT terminology, converts UI strings cleanly, and persists in settings',()=>{
   const document={nodeType:9,createTreeWalker:()=>({nextNode:()=>null}),querySelectorAll:()=>[]};
   const context=vm.createContext({document,NodeFilter:{SHOW_TEXT:4},MutationObserver:class{observe(){} disconnect(){}},__agyToZhTw:toZhTw});
@@ -393,7 +623,7 @@ test('every pack covers the native catalog, static UI calls, and sidebar menus',
       assert.ok(pack.uiEntries[beamKey]?.trim(), `${lang}: missing beam style key ${beamKey}`);
       assert.doesNotMatch(pack.uiEntries[beamKey], /[\u00b7\u2022\u2027\u30fb]|Pulse Inner|Pulse Outside/u, `${lang}: invalid beam style translation for ${beamKey}`);
     }
-    for (const settingsKey of ['Motion & Sidebar', 'Stats & Chat', 'Accounts & Proxy', 'Search settings…', 'No matching settings', 'Beams & halos', 'Sidebar & layout', 'Config & reset', 'Settings backup & reset', 'Token unit', 'K / M / B (International)', 'Wan / Yi (Chinese)', 'Display currency', 'USD ($)', 'CNY (¥)', 'Price per 1M tokens (CNY)', 'Halo tone', 'Semantic', 'Monochrome', 'Composer indicator style', 'Muted gray', 'Icon only', 'Composer quota indicator', 'Quota window', '5h + Weekly', 'Choose which quota window the composer indicator tracks; Auto uses the lower of 5-hour and weekly limits.', 'View accounts & quota', 'Account quota', 'Remaining quota', 'Pin Overview in narrow windows', 'Unpin Overview panel', 'Disabled by default. Keeps the right Overview panel docked when the window narrows; also toggleable via the pin icon in Overview.', 'Thinking translation', 'Translation engine', 'Google Translate (free)', 'Custom AI model', 'Display mode', 'Translated only', 'Bilingual', 'Trigger mode', 'Auto translate', 'Manual click', 'Translate steps & command summaries', 'Disabled by default. In auto mode, also translates step lists, live focus labels, and command summaries with original text on hover.', 'Clear translation cache', 'Composer intent prediction', 'Disabled by default. Shows an inline continuation suggestion when idle and the composer is empty, accepted via Tab; requires a custom AI model below.', 'Custom providers', 'Custom provider', 'Add provider', 'Edit provider', 'OpenAI-compatible', 'Anthropic-compatible', 'Gemini-compatible', 'API Key', 'Paste API key', 'Show API key', 'Hide API key', 'Select matching', 'Show fetched models', 'Fetch models', 'Default model', 'Thinking translation model', 'Intent prediction model', 'Follow default model', 'Add a provider first', 'Search models or providers…', 'Connection test succeeded', 'Translate thinking', 'Translated', 'Original', 'Expand subagents', 'Collapse subagents', 'Beam speed', 'Adjust the rotation speed of the working composer border beam.', 'Sidebar beam speed', 'Adjust the sweep and pulse speed of the sidebar running border beam.', 'Check again', 'Refreshed to latest version; click Update to continue', 'Auto-relaunch paused after repeated failures (circuit open). Check your proxy and click Relaunch below to recover.', 'Automatic relaunch was blocked. Please restart Antigravity manually to apply proxy settings.']) {
+    for (const settingsKey of ['Motion & Sidebar', 'Stats & Chat', 'Accounts & Proxy', 'Search settings…', 'No matching settings', 'Beams & halos', 'Sidebar & layout', 'Config & reset', 'Settings backup & reset', 'Translation', 'Assistance & agents', 'Token unit', 'K / M / B (International)', 'Wan / Yi (Chinese)', 'Display currency', 'USD ($)', 'CNY (¥)', 'Price per 1M tokens (CNY)', 'Halo tone', 'Semantic', 'Monochrome', 'Composer indicator style', 'Muted gray', 'Icon only', 'Composer quota indicator', 'Quota window', '5h + Weekly', 'Choose which quota window the composer indicator tracks; Auto uses the lower of 5-hour and weekly limits.', 'View accounts & quota', 'Account quota', 'Remaining quota', 'Pin Overview in narrow windows', 'Unpin Overview panel', 'Disabled by default. Keeps the right Overview panel docked when the window narrows; also toggleable via the pin icon in Overview.', 'Thinking translation', 'Translation engine', 'Google Translate (free)', 'Custom AI model', 'Display mode', 'Translated only', 'Bilingual', 'Trigger mode', 'Auto translate', 'Manual click', 'Translate steps & command summaries', 'Disabled by default. In auto mode, also translates step lists, live focus labels, and command summaries with original text on hover.', 'Clear translation cache', 'Composer intent prediction', 'Disabled by default. Shows an inline continuation suggestion when idle and the composer is empty, accepted via Tab; requires a custom AI model below.', 'Custom providers', 'Custom provider', 'Add provider', 'Edit provider', 'OpenAI-compatible', 'Anthropic-compatible', 'Gemini-compatible', 'API Key', 'Paste API key', 'Show API key', 'Hide API key', 'Select matching', 'Show fetched models', 'Fetch models', 'Default model', 'Thinking translation model', 'Intent prediction model', 'Follow default model', 'Add a provider first', 'Search models or providers…', 'Connection test succeeded', 'Translate thinking', 'Translated', 'Original', 'Expand subagents', 'Collapse subagents', 'Beam speed', 'Adjust the rotation speed of the working composer border beam.', 'Sidebar beam speed', 'Adjust the sweep and pulse speed of the sidebar running border beam.', 'Check again', 'Refreshed to latest version; click Update to continue', 'Auto-relaunch paused after repeated failures (circuit open). Check your proxy and click Relaunch below to recover.', 'Automatic relaunch was blocked. Please restart Antigravity manually to apply proxy settings.']) {
       assert.ok(pack.uiEntries[settingsKey]?.trim(), `${lang}: missing Settings category/search key ${settingsKey}`);
       assert.doesNotMatch(pack.uiEntries[settingsKey], /[\u00b7\u2022\u2027\u30fb]/u, `${lang}: forbidden dot in Settings key ${settingsKey}`);
     }
@@ -1318,6 +1548,218 @@ test('Wave 5 (v2.18.1 / PR #162/#166/#167/#168/#171/#172/#175) UI strings and dy
     if (lang === 'ru') {
       assert.equal(uiText('展开全部 12 个项目', 'Show all 12 projects', 'ru'), 'Показать все 12 проектов');
       assert.equal(uiText('展开全部 22 个项目', 'Show all 22 projects', 'ru'), 'Показать все 22 проекта');
+    }
+  }
+});
+
+test('PR #187 Custom CSS editor and recovery hint localize cleanly across all 12 languages without forbidden dots', () => {
+  const source = readFileSync('lib/native-i18n.js', 'utf8');
+  const doc = { nodeType: 9, createTreeWalker: () => ({ nextNode: () => null }), querySelectorAll: () => [] };
+  const ctx = vm.createContext({
+    document: doc,
+    NodeFilter: { SHOW_TEXT: 4 },
+    MutationObserver: class { observe() {} disconnect() {} },
+    __agyToZhTw: toZhTw
+  });
+  vm.runInContext(source, ctx);
+  const { uiText } = ctx.__agyI18n;
+  const forbiddenDot = /[\u00b7\u2022\u2027\u30fb]/u;
+
+  const pairs = [
+    ['自定义样式 (CSS)', '自訂樣式 (CSS)', 'Custom CSS'],
+    ['持久化保存为本地 custom.css，更新插件不会被覆盖，支持修改后自动热生效。', '持久化儲存為本機 custom.css，更新外掛不會被覆蓋，支援修改後自動熱生效。', 'Saved locally in custom.css, preserved across plugin updates, and hot-reloaded automatically.'],
+    ['启用自定义样式', '啟用自訂樣式', 'Enable custom CSS'],
+    ['已复制 custom.css 文件路径', '已複製 custom.css 檔案路徑', 'Copied custom.css file path'],
+    ['复制 AI 定制提示词', '複製 AI 定制提示詞', 'Copy AI prompt'],
+    ['已复制 AI 定制提示词，粘贴给 AI 并描述你的界面想法即可自动修改。', '已複製 AI 定制提示詞，貼上給 AI 並描述你的介面想法即可自動修改。', 'Copied AI customization prompt. Paste it to an AI and describe the UI tweak you want.'],
+    ['自定义样式编辑器', '自訂樣式編輯器', 'Custom CSS editor'],
+    ['已重新读取 custom.css', '已重新讀取 custom.css', 'Reloaded custom.css'],
+    ['读取 custom.css 失败', '讀取 custom.css 失敗', 'Failed to read custom.css'],
+    ['自定义样式已保存并生效', '自訂樣式已儲存並生效', 'Custom CSS saved and applied'],
+    ['自定义样式已保存（关闭状态）', '自訂樣式已儲存（關閉狀態）', 'Custom CSS saved (disabled)'],
+    ['自定义样式已清空', '自訂樣式已清空', 'Custom CSS cleared'],
+    ['保存自定义样式失败', '儲存自訂樣式失敗', 'Failed to save custom CSS'],
+    ['未保存', '未儲存', 'Unsaved'],
+    ['保存并应用', '儲存並應用', 'Save & apply'],
+    [
+      '/* 示例：隐藏侧栏会话行悬停时的归档按钮（三点更多菜单保留） */\n.agy-row-actions [data-testid="conversation-archive-button"] {\n  display: none !important;\n}',
+      '/* 示例：隱藏側邊欄會話行懸停時的歸檔按鈕（三點更多選單保留） */\n.agy-row-actions [data-testid="conversation-archive-button"] {\n  display: none !important;\n}',
+      '/* Example: hide the sidebar row hover archive button (kept in the more menu) */\n.agy-row-actions [data-testid="conversation-archive-button"] {\n  display: none !important;\n}'
+    ],
+    [
+      '恢复提示：请勿隐藏 [data-agy-management-page]。若规则意外隐藏了设置页，可清空或删除 Powertools 数据目录中的 custom.css，或通过 Sidecar 关闭恢复。',
+      '恢復提示：請勿隱藏 [data-agy-management-page]。若規則意外隱藏了設定頁，可清空或刪除 Powertools 資料目錄中的 custom.css，或透過 Sidecar 關閉恢復。',
+      'Recovery tip: avoid hiding [data-agy-management-page]. If a rule hides Settings, clear or delete custom.css in the Powertools data folder, or disable via Sidecar.'
+    ]
+  ];
+
+  assert.equal(toZhTw('请帮我通过编辑气泡样式，约 4 秒生效且不遮挡按钮'), '請幫我透過編輯氣泡樣式，約 4 秒生效且不遮擋按鈕');
+  assert.doesNotMatch(readFileSync('lib/zh-tw.mjs', 'utf8'), forbiddenDot);
+
+  for (const [zh, tw, en] of pairs) {
+    assert.equal(uiText(zh, en, 'zh-CN'), zh);
+    assert.equal(uiText(zh, en, 'zh-TW'), tw);
+    assert.equal(uiText(zh, en, 'en'), en);
+    assert.doesNotMatch(zh, forbiddenDot);
+    assert.doesNotMatch(tw, forbiddenDot);
+    assert.doesNotMatch(en, forbiddenDot);
+  }
+
+  for (const lang of packLanguages) {
+    const pack = getLocalePack(lang);
+    ctx.__agyLocalePack = pack;
+    for (const [zh, , en] of pairs) {
+      assert.ok(Object.hasOwn(pack.uiEntries, en) && pack.uiEntries[en]?.trim(), `${lang}: missing uiEntries[${en}]`);
+      const rendered = uiText(zh, en, lang);
+      assert.equal(rendered, pack.uiEntries[en], `${lang}: uiText mismatch for ${en}`);
+      assert.notEqual(rendered, en, `${lang}: untranslated ${en}`);
+      assert.doesNotMatch(rendered, forbiddenDot, `${lang}: forbidden dot in ${en}`);
+    }
+  }
+});
+
+test('Beta Settings tab group headings localize cleanly across all 12 languages and never duplicate toggle labels', () => {
+  const source = readFileSync('lib/native-i18n.js', 'utf8');
+  const doc = { nodeType: 9, createTreeWalker: () => ({ nextNode: () => null }), querySelectorAll: () => [] };
+  const ctx = vm.createContext({
+    document: doc,
+    NodeFilter: { SHOW_TEXT: 4 },
+    MutationObserver: class { observe() {} disconnect() {} },
+    __agyToZhTw: toZhTw
+  });
+  vm.runInContext(source, ctx);
+  const { uiText } = ctx.__agyI18n;
+  const forbiddenDot = /[\u00b7\u2022\u2027\u30fb]/u;
+
+  const groupPairs = [
+    ['翻译', '翻譯', 'Translation'],
+    ['辅助与代理', '輔助與代理', 'Assistance & agents']
+  ];
+  const togglePairs = [
+    ['思维过程翻译', 'Thinking translation'],
+    ['新会话标题自动翻译', 'Auto-translate new conversation titles'],
+    ['输入框意图预测', 'Composer intent prediction'],
+    ['子智能体 (Powertools)', 'Subagents (Powertools)']
+  ];
+
+  for (const [zh, tw, en] of groupPairs) {
+    assert.equal(uiText(zh, en, 'zh-CN'), zh);
+    assert.equal(uiText(zh, en, 'zh-TW'), tw);
+    assert.equal(uiText(zh, en, 'en'), en);
+    assert.doesNotMatch(zh, forbiddenDot);
+    assert.doesNotMatch(tw, forbiddenDot);
+    assert.doesNotMatch(en, forbiddenDot);
+  }
+
+  for (const lang of SUPPORTED_LANGUAGES) {
+    const pack = getLocalePack(lang);
+    ctx.__agyLocalePack = pack || null;
+    const headings = groupPairs.map(([zh, , en]) => uiText(zh, en, lang));
+    const toggles = togglePairs.map(([zh, en]) => uiText(zh, en, lang));
+    assert.equal(new Set(headings).size, headings.length, `${lang}: duplicate Beta group headings`);
+    for (const h of headings) {
+      assert.ok(h && h.trim(), `${lang}: empty Beta group heading`);
+      assert.doesNotMatch(h, forbiddenDot, `${lang}: forbidden dot in Beta heading ${h}`);
+      assert.equal(toggles.includes(h), false, `${lang}: Beta heading "${h}" duplicates a toggle label`);
+    }
+    if (pack) {
+      for (const [, , en] of groupPairs) {
+        assert.ok(Object.hasOwn(pack.uiEntries, en) && pack.uiEntries[en]?.trim(), `${lang}: missing uiEntries[${en}]`);
+        assert.notEqual(pack.uiEntries[en], en, `${lang}: untranslated ${en}`);
+      }
+    }
+  }
+});
+
+test('Issue #205 progressOrb toggle strings localize cleanly across all 12 languages without forbidden dots', () => {
+  const source = readFileSync('lib/native-i18n.js', 'utf8');
+  const doc = { nodeType: 9, createTreeWalker: () => ({ nextNode: () => null }), querySelectorAll: () => [] };
+  const ctx = vm.createContext({
+    document: doc,
+    NodeFilter: { SHOW_TEXT: 4 },
+    MutationObserver: class { observe() {} disconnect() {} },
+    __agyToZhTw: toZhTw
+  });
+  vm.runInContext(source, ctx);
+  const { uiText } = ctx.__agyI18n;
+  const forbiddenDot = /[\u00b7\u2022\u2027\u30fb]/u;
+
+  const pairs = [
+    ['显示 3D 状态球', '顯示 3D 狀態球', 'Show 3D status orb'],
+    [
+      '开启后在任务进度卡片标题旁显示 3D 粒子状态球；关闭可进一步节省图形资源。',
+      '開啟後在任務進度卡片標題旁顯示 3D 粒子狀態球；關閉可進一步節省圖形資源。',
+      'Show the 3D particle status orb next to the Task Progress header; turn off to save GPU/CPU resources.'
+    ]
+  ];
+
+  for (const [zh, tw, en] of pairs) {
+    assert.equal(uiText(zh, en, 'zh-CN'), zh);
+    assert.equal(uiText(zh, en, 'zh-TW'), tw);
+    assert.equal(uiText(zh, en, 'en'), en);
+    assert.doesNotMatch(zh, forbiddenDot);
+    assert.doesNotMatch(tw, forbiddenDot);
+    assert.doesNotMatch(en, forbiddenDot);
+  }
+
+  for (const lang of packLanguages) {
+    const pack = getLocalePack(lang);
+    ctx.__agyLocalePack = pack;
+    for (const [zh, , en] of pairs) {
+      assert.ok(Object.hasOwn(pack.uiEntries, en) && pack.uiEntries[en]?.trim(), `${lang}: missing uiEntries[${en}]`);
+      const rendered = uiText(zh, en, lang);
+      assert.equal(rendered, pack.uiEntries[en], `${lang}: uiText mismatch for ${en}`);
+      assert.notEqual(rendered, en, `${lang}: untranslated ${en}`);
+      assert.doesNotMatch(rendered, forbiddenDot, `${lang}: forbidden dot in ${en}`);
+    }
+  }
+});
+
+test('Update channel selector strings localize cleanly across all 12 languages with zh-TW parity and zero forbidden dots', () => {
+  const source = readFileSync('lib/native-i18n.js', 'utf8');
+  const doc = { nodeType: 9, createTreeWalker: () => ({ nextNode: () => null }), querySelectorAll: () => [] };
+  const ctx = vm.createContext({
+    document: doc,
+    NodeFilter: { SHOW_TEXT: 4 },
+    MutationObserver: class { observe() {} disconnect() {} },
+    __agyToZhTw: toZhTw
+  });
+  vm.runInContext(source, ctx);
+  const { uiText } = ctx.__agyI18n;
+  const forbiddenDot = /[\u00b7\u2022\u2027\u30fb]/u;
+
+  const pairs = [
+    ['更新渠道', '更新渠道', 'Update channel', true],
+    [
+      '稳定版仅推送正式发布版本；测试版 (Beta) 可提前体验预发布版本，切回稳定版不会强制降级。',
+      '穩定版僅推送正式發布版本；測試版 (Beta) 可提前體驗預發布版本，切回穩定版不會強制降級。',
+      'Stable receives official releases only; Beta receives pre-releases early. Switching back to Stable will not downgrade.',
+      true
+    ],
+    ['稳定版 (Stable)', '穩定版 (Stable)', 'Stable', false],
+    ['测试版 (Beta)', '測試版 (Beta)', 'Beta', false]
+  ];
+
+  assert.equal(toZhTw('稳定版 (Stable)'), '穩定版 (Stable)');
+  assert.equal(toZhTw('测试版 (Beta)'), '測試版 (Beta)');
+  for (const [zh, tw, en] of pairs) {
+    assert.equal(uiText(zh, en, 'zh-CN'), zh);
+    assert.equal(uiText(zh, en, 'zh-TW'), tw);
+    assert.equal(uiText(zh, en, 'en'), en);
+    assert.doesNotMatch(zh, forbiddenDot);
+    assert.doesNotMatch(tw, forbiddenDot);
+    assert.doesNotMatch(en, forbiddenDot);
+  }
+
+  for (const lang of packLanguages) {
+    const pack = getLocalePack(lang);
+    ctx.__agyLocalePack = pack;
+    for (const [zh, , en, mustDifferFromEn] of pairs) {
+      assert.ok(Object.hasOwn(pack.uiEntries, en) && pack.uiEntries[en]?.trim(), `${lang}: missing uiEntries[${en}]`);
+      const rendered = uiText(zh, en, lang);
+      assert.equal(rendered, pack.uiEntries[en], `${lang}: uiText mismatch for ${en}`);
+      if (mustDifferFromEn) assert.notEqual(rendered, en, `${lang}: untranslated ${en}`);
+      assert.doesNotMatch(rendered, forbiddenDot, `${lang}: forbidden dot in ${en}`);
     }
   }
 });

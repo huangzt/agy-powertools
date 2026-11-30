@@ -224,6 +224,35 @@ sh ./install.sh
 
 ## 更新日誌
 
+### v2.19.2
+
+**新功能**
+- `updates` 於 **設定 -> 關於** 新增「穩定版 (Stable)」與「測試版 (Beta)」雙更新管道，支援 SemVer 2.0 預發行版本比較、依管道隔離快取、切回穩定版不強制降級，以及精簡的 Beta 徽章
+- `progress` 於「任務進度」下方新增「顯示 3D 狀態球」（`progressOrb`）子開關，關閉後可停用 3D 狀態球畫布並妥善停止動畫迴圈，同時不造成版面位移（#205，感謝 @lkw0831）
+
+**問題修正**
+- `updates` 當 Powertools 免 TUN 代理與環境變數代理皆未設定時，自動回退至作業系統代理（Windows/macOS/Linux），並於系統代理無法連線時自動回退為直連（#203，感謝 @notsoabstract）
+- `sidebar` 修正側邊欄懸停回覆預覽卡片於 150ms 內移出或游標移往非列目標時卡住未關閉的問題，新增指標移動邊界防護與孤立卡片清理機制（#207，感謝 @Hibioru421）
+- `sidebar` 修正「隱藏原生四圓點旋轉動畫」未能隱藏監控分組旋轉圖示與進行中子任務/子智能體列旋轉圖示的問題（#202，感謝 @foreverchen9）
+- `host` 為即時注入加入 `bundleHash` 內容指紋，使同版本覆寫安裝無須重啟即可立即熱重載介面
+
+### v2.19.1
+
+**新功能**
+- `custom-css` 新增預設關閉、可持久化並支援熱重載的自訂 CSS 編輯器（`custom.css`）與 AI 提示詞助手（#184 / PR #187，感謝 `@csszyft`）
+- `subagent` 新增選取文字浮動「引用」按鈕與追問輸入框引用標籤、原生折疊工具分組、24 項 LRU 詳情快取，以及「清除已完成」按鈕（PR #185，感謝 `@csszyft`）
+- `subagent` 新增直連 API 四協定 SSE 串流輸出（含心跳逾時與自動重試），以及搭配模型上下文視窗目錄的自動上下文壓縮（PR #185，感謝 `@csszyft`）
+- `turn-meta` 於使用者氣泡下方右對齊顯示獨立手動 `/compact` 輪次費用，並過濾空白、失敗與 429 生成記錄以免拉偏壓縮估算（PR #190，感謝 `@csszyft`）
+- `updates` 於 **設定 -> 關於** 依 `docs/README_<LANG>.md` 完整在地化全部 12 種語言的更新日誌，支援雙語回退與非阻塞延遲載入（PR #198，感謝 `@nhattuan612`）
+
+**問題修正**
+- `update` 解耦跨版本更新套件校驗（`crossVersion`），發生錯誤時直接呈現錯誤詳情而非停在「正在下載...」，新增 `update-worker.log` 與 Worker 異常終止快速失敗機制，並為下載中更新橫幅新增關閉按鈕（#177、#193、#197 / PR #191，感謝 `@jakero`）
+- `subagent` 將右側 Powertools 子智能體概覽與停靠側欄嚴格限定於目前活動會話（切換至空會話時自動隱藏，並支援依會話恢復與內嵌「目前 / 全部」切換），強化併發父會話歸屬判定，修正使用者氣泡圓角裁切與 Flex 橫向溢位，並將「引用」與「網路搜尋」改用內嵌 SVG 圖示
+- `subagent` 修正 Windows npm 全域 `codex.exe` 墊片偵測並補上 Store MSIX ACL 權限提示（#176 / PR #186，感謝 `@GavinYeow123`）；移除硬編碼 `maxTokens` 上限並加入空思考保護（PR #178，感謝 `@csszyft`）；保留 Gemini `thoughtSignature` 與原生 `functionCall.id` 並顯式標記 `syntheticId`（#181 / PR #194，感謝 `@BigApple12138`）；允許直連 `http://` 自訂 AI 供應商端點（#201）
+- `ssh` & `translate` 還原 `lib/native-client.js` 中遺失的 `reconnectSshWindow` 匯出（#170 / PR #171，感謝 `@qimengdunjia`）、`lib/translator.mjs` 中的 `useCache`/`kind: 'title'` 支援，以及 Sidecar 設定同步（PR #175，感謝 `@everlst`）
+- `accounts` 強化 Windows 重啟安全性（Junction/重解析點檢查、回執驗證、`runSwitchExclusive` 互斥鎖與 Win32 `1168` 錯誤區分），並在無須 VBScript 的情況下跨帳號切換重啟保留未傳送的輸入框草稿（#188 / PR #189，感謝 `@csszyft`）
+- `ui` & `i18n` 去除 Beta 設定重複區段標題（「翻譯」/「輔助與代理」），修正 QuickPopover 設定項因 flex-shrink 遭裁切、修正各語言下「請求」表格時間戳與模型欄重疊問題（PR #199，感謝 `@jakero`），並補齊全部 12 種語言遺失的原生介面翻譯（PR #192，感謝 `@Assistest`）
+
 ### v2.19.0
 
 **新功能**

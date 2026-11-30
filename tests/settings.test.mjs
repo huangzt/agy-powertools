@@ -23,7 +23,8 @@ import {
   THINKING_DISPLAY_MODES,
   THINKING_TRANSLATE_ENGINES,
   THINKING_TRIGGER_MODES,
-  TOKEN_UNITS
+  TOKEN_UNITS,
+  UPDATE_CHANNELS
 } from '../lib/settings.mjs';
 import { startNativeIntegration } from '../lib/native-host.mjs';
 
@@ -32,6 +33,8 @@ test('settings persist, merge safely, and reject unknown options without changin
   try {
     const store = createSettingsStore(directory);
     assert.deepEqual(store.get(), DEFAULT_SETTINGS);
+    assert.equal(DEFAULT_SETTINGS.customCssEnabled, false);
+    assert.equal(store.get().customCssEnabled, false);
     store.set({ customFont: '  Maple Mono NF CN  ' });
     assert.equal(createSettingsStore(directory).get().customFont, 'Maple Mono NF CN');
     for (const weight of [300,400,500,600,700,0]) {
@@ -1264,6 +1267,93 @@ test('autoAllow settings validate cleanly and keep autoAllow strictly non-portab
       }),
       err => err instanceof Error && err.code === 'no-applicable-settings'
     );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #205: progressOrb defaults to true, validates boolean, and round-trips through export/import', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-progress-orb-'));
+  try {
+    const store = createSettingsStore(dir);
+    assert.equal(DEFAULT_SETTINGS.progressOrb, true);
+    assert.equal(store.get().progressOrb, true);
+    assert.equal(NON_PORTABLE_SETTING_KEYS.has('progressOrb'), false);
+
+    store.set({ progressOrb: false });
+    assert.equal(createSettingsStore(dir).get().progressOrb, false);
+
+    const before = readFileSync(join(dir, 'settings.json'), 'utf8');
+    for (const bad of [{ progressOrb: 'false' }, { progressOrb: 0 }, { progressOrb: null }]) {
+      assert.throws(() => store.set(bad), /设置/);
+    }
+    assert.equal(readFileSync(join(dir, 'settings.json'), 'utf8'), before);
+
+    const exported = exportSettingsPayload({ ...store.get(), progressOrb: false }, { pluginVersion: '2.19.2' });
+    assert.equal(exported.settings.progressOrb, false);
+
+    const imported = sanitizeImportedSettings({
+      format: SETTINGS_EXPORT_FORMAT,
+      schemaVersion: SETTINGS_EXPORT_SCHEMA_VERSION,
+      settings: { progressOrb: false }
+    });
+    assert.deepEqual(imported.patch, { progressOrb: false });
+    assert.deepEqual(imported.skippedKeys, []);
+
+    store.set({ progressOrb: true });
+    assert.equal(store.get().progressOrb, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('updateChannel defaults to stable, validates stable|beta, and round-trips as a portable setting', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-update-channel-'));
+  try {
+    assert.deepEqual([...UPDATE_CHANNELS], ['stable', 'beta']);
+    const store = createSettingsStore(dir);
+    assert.equal(DEFAULT_SETTINGS.updateChannel, 'stable');
+    assert.equal(store.get().updateChannel, 'stable');
+    assert.equal(NON_PORTABLE_SETTING_KEYS.has('updateChannel'), false);
+
+    store.set({ updateChannel: 'beta' });
+    assert.equal(createSettingsStore(dir).get().updateChannel, 'beta');
+
+    const before = readFileSync(join(dir, 'settings.json'), 'utf8');
+    for (const bad of [
+      { updateChannel: 'canary' },
+      { updateChannel: 'nightly' },
+      { updateChannel: 'Stable' },
+      { updateChannel: '' },
+      { updateChannel: true },
+      { updateChannel: null },
+      { updateChannel: 1 }
+    ]) {
+      assert.throws(() => store.set(bad), /设置/);
+    }
+    assert.equal(readFileSync(join(dir, 'settings.json'), 'utf8'), before);
+
+    const exported = exportSettingsPayload(store.get(), { pluginVersion: '2.19.1' });
+    assert.equal(exported.settings.updateChannel, 'beta');
+
+    const importedBeta = sanitizeImportedSettings({
+      format: SETTINGS_EXPORT_FORMAT,
+      schemaVersion: SETTINGS_EXPORT_SCHEMA_VERSION,
+      settings: { updateChannel: 'beta' }
+    });
+    assert.deepEqual(importedBeta.patch, { updateChannel: 'beta' });
+    assert.deepEqual(importedBeta.skippedKeys, []);
+
+    const importedBad = sanitizeImportedSettings({
+      format: SETTINGS_EXPORT_FORMAT,
+      schemaVersion: SETTINGS_EXPORT_SCHEMA_VERSION,
+      settings: { updateChannel: 'canary', compact: false }
+    });
+    assert.deepEqual(importedBad.patch, { compact: false });
+    assert.deepEqual(importedBad.skippedKeys, ['updateChannel']);
+
+    assert.equal(store.reset().updateChannel, 'stable');
+    assert.equal(store.get().updateChannel, 'stable');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

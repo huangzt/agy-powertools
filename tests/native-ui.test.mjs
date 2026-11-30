@@ -2340,6 +2340,168 @@ test('long-conversation polling skips ring re-renders, completed response fiber 
   p.context.__agyPowertools.dispose();
 });
 
+test('pure /compact metadata stays right-aligned under the matching user step through response redraws and cleanup', async t => {
+  const p = page(true);
+  p.context.location.pathname = '/c/compact';
+  const nativeUiChild = () => ({
+    isConnected: true, closest: () => null, querySelector: () => null, querySelectorAll: () => [],
+    get nextSibling() { return this.parentElement?.children[this.parentElement.children.indexOf(this) + 1] ?? null; }
+  });
+  const list = () => ({
+    ...nativeUiChild(), children: [],
+    insertBefore(child, before) {
+      if (child === before) return;
+      child.remove?.();
+      const index = before ? this.children.indexOf(before) : this.children.length;
+      assert.ok(index >= 0);
+      this.children.splice(index, 0, child);
+      child.parentElement = this;
+      child.isConnected = true;
+    }
+  });
+  const create = p.document.createElement;
+  p.document.createElement = tag => {
+    const node = create(tag);
+    node.remove = function () {
+      if (this.parentElement) this.parentElement.children.splice(this.parentElement.children.indexOf(this), 1);
+      this.parentElement = null;
+      this.isConnected = false;
+    };
+    return node;
+  };
+  const row = list();
+  const nativeButton = nativeUiChild();
+  row.insertBefore(nativeButton, null);
+  const makeUser = (index, cascadeId = 'compact') => Object.assign(nativeUiChild(), { index, cascadeId });
+  const nativeTurn = (index, actionRow = null) => {
+    const container = list(), user = makeUser(index), response = nativeUiChild();
+    response.index = index;
+    response.querySelector = sel => sel === '[aria-label="Bad response"]' && actionRow ? nativeButton : null;
+    container.insertBefore(user, null);
+    container.insertBefore(response, null);
+    return { container, user, response };
+  };
+  const compact = nativeTurn(5, row);
+  const next = nativeTurn(9);
+  const otherChat = nativeTurn(5);
+  otherChat.user.cascadeId = 'other';
+  let users = [otherChat.user, compact.user], responses = [compact.response];
+  p.document.querySelectorAll = sel => sel === '[data-testid="user-input-step"]' ? users : sel === '[data-testid="agent-response"]' ? responses : [];
+  p.context.HU = m => m?.index;
+  const adapter = p.context.__agyNativeAdapter;
+  adapter.fiber = node => ({ memoizedProps: { container: { steps: [{ step: { case: 'userInput' }, metadata: { index: node.index } }] } } });
+  adapter.userMessage = node => ({ cascadeId: node.cascadeId, metadata: { index: node.index } });
+  adapter.wrap = el => el;
+  adapter.installPage = () => true;
+  p.context.React.createElement = (type, props, ...children) => ({ type, props: props || {}, children });
+  p.context.ReactDOM.createRoot = node => ({
+    render(tree) { if (node.dataset.agyPowertoolsRoot.endsWith('turn-meta')) node.tree = tree.type(tree.props); },
+    unmount() { delete node.tree; }
+  });
+  let redraw, env;
+  p.context.MutationObserver = class { constructor(callback) { redraw = callback; } observe() {} disconnect() {} };
+  p.context.setTimeout = setTimeout;
+  p.context.clearTimeout = clearTimeout;
+  p.context.__agyPanels = value => { env = value; return { dispose() {} }; };
+  let settings = { enabled: true, turnMeta: true, contextRing: false, timing: false, messageEdit: false, responseBranch: false, language: 'en' };
+  const compactTurn = {
+    turnNumber: 1, stepIndexStart: 5, stepIndexEnd: 8, status: 'complete', isCompactionTurn: true, compactionCount: 2,
+    shortModel: 'Hydrogen', modelName: 'Gemini 4 Hydrogen (High)', newInputTokens: 2000, cacheReadTokens: 8000,
+    totalInputTokens: 10000, outputTokens: 300, thinkingTokens: 10, cacheHitPercent: 80, durationMs: 2500, costUsd: 0.0035
+  };
+  let turns = [{ turnNumber: 1, stepIndexStart: 5, stepIndexEnd: 8, status: 'complete', modelName: 'Gemini 4 Neon', shortModel: 'Neon' }];
+  p.context.__agyInitialSettings = settings;
+  p.context.__agyPowertoolsHost = raw => {
+    const req = JSON.parse(raw);
+    if (req.method === 'settings.set') settings = { ...settings, ...req.settings };
+    const reply = req.method.startsWith('settings.') ? settings : req.method === 'state' ? {
+      conversationId: req.conversationId, turns: req.conversationId === 'compact' ? turns : [], settings
+    } : {};
+    queueMicrotask(() => p.context.__agyPowertoolsReceive(req.id, reply));
+  };
+  vm.runInContext(source, p.context);
+  t.after(() => p.context.__agyPowertools?.dispose());
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const mutate = async () => {
+    redraw([{ target: compact.container }]);
+    await new Promise(resolve => setTimeout(resolve, 110));
+  };
+  const mounts = () => p.nodes.filter(n => n.isConnected && n.dataset.agyPowertoolsRoot === 'compact-turn-meta');
+  await tick();
+  const [oldFooter] = p.nodes.filter(n => n.isConnected && n.dataset.agyPowertoolsRoot === 'turn-meta');
+  assert.match(oldFooter.tree.props['data-pt-tip'], /Neon/);
+  assert.deepEqual(row.children, [nativeButton, oldFooter]);
+  assert.deepEqual(mounts(), []);
+
+  const responseIndex = compact.response.index;
+  delete compact.response.index;
+  turns = [compactTurn];
+  await env.refreshState();
+  const [initial] = mounts();
+  assert.equal(oldFooter.isConnected, false);
+  assert.equal(oldFooter.tree, undefined);
+  assert.deepEqual(compact.container.children, [compact.user, initial, compact.response]);
+  assert.deepEqual(row.children, [nativeButton]);
+  assert.deepEqual(mounts(), [initial]);
+  compact.response.index = responseIndex;
+  await mutate();
+  assert.deepEqual(mounts(), [initial]);
+  assert.equal(p.nodes.some(n => n.isConnected && n.dataset.agyPowertoolsRoot === 'turn-meta'), false);
+  const css = p.nodes.find(n => n.dataset.agyDensityStyle === '').textContent;
+  assert.match(css, /\[data-agy-powertools-root="compact-turn-meta"\]\{[^}]*justify-content:flex-end[^}]*text-align:right/);
+  assert.match(initial.tree.props.className, /justify-end/);
+  const text = tree => typeof tree === 'string' ? tree : (tree?.children || []).map(text).filter(Boolean).join(' ');
+  assert.match(text(initial.tree), /Compact Hydrogen Cache 80% In 10\.0k \/ Out 300 \$0\.0035/);
+  assert.doesNotMatch(text(initial.tree), /\u00b7/);
+  const tooltip = initial.tree.props['data-pt-tip'];
+  assert.match(tooltip, /Context compaction\nModel: Gemini 4 Hydrogen \(High\)/);
+  assert.match(tooltip, /Total input: 10\.0k \(New 2\.0k \/ Cached 8\.0k\)/);
+  assert.match(tooltip, /Compaction duration: 3s/);
+
+  // Sending a follow-up replaces the response with an empty container; ordinals in the DOM change.
+  const empty = { ...nativeUiChild(), index: 5 };
+  compact.container.children.pop();
+  compact.container.insertBefore(empty, null);
+  users = [next.user, compact.user];
+  responses = [next.response, empty];
+  turns = [...turns, { turnNumber: 2, stepIndexStart: 9, stepIndexEnd: 10, status: 'complete' }];
+  await env.refreshState();
+  assert.equal(env.state().turns.length, 2);
+  await mutate();
+  assert.deepEqual(mounts(), [initial]);
+  assert.deepEqual(compact.container.children, [compact.user, initial, empty]);
+  assert.deepEqual(next.container.children, [next.user, next.response]);
+
+  // A remounted user step replaces the old anchor even if its former parent is still connected.
+  const rebuilt = nativeTurn(5);
+  users = [rebuilt.user, next.user];
+  responses = [next.response, rebuilt.response];
+  await mutate();
+  const [replacement] = mounts();
+  assert.notEqual(replacement, initial);
+  assert.equal(initial.isConnected, false);
+  assert.deepEqual(rebuilt.container.children, [rebuilt.user, replacement, rebuilt.response]);
+  assert.equal(replacement.tree.props['data-pt-tip'], tooltip);
+
+  await env.change({ turnMeta: false });
+  assert.deepEqual(mounts(), []);
+  await env.change({ turnMeta: true });
+  assert.equal(mounts().length, 1);
+  await env.change({ enabled: false });
+  assert.deepEqual(mounts(), []);
+  await env.change({ enabled: true });
+  assert.equal(mounts().length, 1);
+  p.context.location.pathname = '/c/other';
+  await mutate();
+  assert.deepEqual(mounts(), []);
+  assert.deepEqual(rebuilt.container.children, [rebuilt.user, rebuilt.response]);
+  p.context.location.pathname = '/c/compact';
+  await mutate();
+  assert.equal(mounts().length, 1);
+  p.context.__agyPowertools.dispose();
+  assert.deepEqual(mounts(), []);
+});
+
 test('SSH remote window mounts remote AccountSwitcher, syncs per-host accounts, forwards windowStartedAtMs/accountKey, handles autoSwitchDeferred & SSH reconnect (PR #171)', async () => {
   const p = page(true);
   p.context.sshRemote = { kind: 'ssh', host: 'devbox' };
@@ -6660,17 +6822,26 @@ test('Beta AI backend RPCs: zero-byte injection when off, lazy beta.ensureLoaded
     assert.equal(loaded.ok, true);
     assert.equal(evalExprs.some(e => e.includes('if(!globalThis.__agyBetaAi)') && e.includes('mountBetaAi')), true);
 
-    // 3. Local provider store CRUD + strict remote HTTP rejection
+    // 3. Local provider store CRUD + URL scheme validation (Issue #201 allows LAN/remote http:// directly)
     const secret = 'sk-super-secret-token-98765';
     const emptyList = await rpc('beta.providersList');
     assert.equal(emptyList.ok, true);
     assert.deepEqual(emptyList.providers, []);
 
-    const badHttp = await rpc('beta.providerSave', {
-      provider: { name: 'Bad', protocol: 'openai', baseUrl: 'http://remote.example.com/v1', apiKey: secret, models: [] }
+    const badScheme = await rpc('beta.providerSave', {
+      provider: { name: 'Bad', protocol: 'openai', baseUrl: 'ftp://remote.example.com/v1', apiKey: secret, models: [] }
     });
-    assert.equal(badHttp.ok, false);
-    assert.equal(badHttp.code, 'remote-http-disallowed');
+    assert.equal(badScheme.ok, false);
+    assert.equal(badScheme.code, 'unsupported-protocol');
+
+    const lanHttp = await rpc('beta.providerSave', {
+      provider: { name: 'LAN Gateway', protocol: 'openai', baseUrl: 'http://192.168.1.50:8080/v1', apiKey: secret, models: ['local-llm'] }
+    });
+    assert.equal(lanHttp.ok, true);
+    assert.equal(lanHttp.provider.baseUrl, 'http://192.168.1.50:8080/v1');
+    const delLan = await rpc('beta.providerDelete', { providerId: lanHttp.provider.id });
+    assert.equal(delLan.ok, true);
+    assert.equal(delLan.removed, true);
 
     const saved = await rpc('beta.providerSave', {
       provider: { name: 'My Relay', protocol: 'openai', baseUrl: 'https://api.openai.com/v1', apiKey: secret, models: ['gpt-4o-mini', 'gpt-4.1-mini'] }
@@ -7064,17 +7235,60 @@ test('Settings Advanced 6th category tab renders inline Beta tags, dropdowns, cu
   ]);
   assert.equal(collectText(tabBtns[5]).trim(), '高级功能');
 
-  // 2. Click Advanced tab -> verify NO notice banner, inline (Beta) tags, updated prediction copy, custom providers section
+  // 2. Click Advanced tab -> verify NO notice banner, deduplicated section headings, inline (Beta) tags, updated prediction copy, custom providers section
   findById(tree, 'agy-settings-cat-beta').props.onClick();
   tree = renderTree(React.createElement(panels.Settings));
   await new Promise(r => setImmediate(r));
   tree = renderTree(React.createElement(panels.Settings));
   assert.equal(findById(tree, 'agy-beta-notice'), null, 'experimental notice banner must be removed');
+  const collectBetaSectionHeadings = root => findAll(root, n => (n.type === 'section' && typeof n.props?.title === 'string') || (n.type === 'h2' && n.props?.className === 'pt-section-title'))
+    .map(n => (n.type === 'section' ? n.props.title : collectText(n)).trim());
+  const zhHeadings = collectBetaSectionHeadings(tree);
+  assert.deepEqual(zhHeadings, ['翻译', '辅助与代理', '自定义供应商', '模型分配', '关于']);
+  assert.equal(new Set(zhHeadings).size, zhHeadings.length, 'Beta tab must not have duplicate section headings');
+  const betaVpSections = findAll(tree, n => n.type === 'section' && typeof n.props?.title === 'string');
+  const translateSec = betaVpSections.find(n => n.props.title === '翻译');
+  const assistSec = betaVpSections.find(n => n.props.title === '辅助与代理');
+  assert.ok(translateSec && assistSec, 'Translation and Assistance & agents groups must render');
+  assert.ok(findById(translateSec, 'agy-setting-row-betaThinkingTranslate'));
+  assert.ok(findById(translateSec, 'agy-setting-row-betaSidebarTitleTranslate'));
+  assert.ok(findById(assistSec, 'agy-setting-row-betaComposerPredict'));
+  assert.ok(findById(assistSec, 'agy-setting-row-externalSubagents'));
+  assert.equal(findAll(assistSec, n => n !== assistSec && n.type === 'section').length, 0, 'ExternalSubagentsSection must not render a redundant inner section heading');
+  for (const rowId of ['agy-setting-row-betaThinkingTranslate', 'agy-setting-row-betaSidebarTitleTranslate', 'agy-setting-row-betaComposerPredict', 'agy-setting-row-externalSubagents']) {
+    const row = findById(tree, rowId);
+    assert.ok(row, `${rowId} must render`);
+    const labelText = collectText(row.props.label).replace(/\(Beta\)/g, '').trim();
+    assert.equal(zhHeadings.includes(labelText), false, `Section heading must not duplicate toggle title "${labelText}"`);
+  }
   assert.match(collectText(findById(tree, 'agy-setting-row-betaThinkingTranslate')), /思维过程翻译.*\(Beta\)/);
+  assert.match(collectText(findById(tree, 'agy-setting-row-betaSidebarTitleTranslate')), /新会话标题自动翻译.*\(Beta\)/);
   assert.match(collectText(findById(tree, 'agy-setting-row-betaComposerPredict')), /输入框意图预测.*\(Beta\)/);
+  assert.match(collectText(findById(tree, 'agy-setting-row-externalSubagents')), /子智能体 \(Powertools\).*\(Beta\)/);
   assert.match(collectText(findById(tree, 'agy-setting-row-betaComposerPredict')), /空闲且输入框为空时在行内显示续写建议，按 Tab 采纳；需在下方配置自定义 AI 模型。/);
   assert.ok(findById(tree, 'agy-ai-providers-section'));
   assert.ok(findById(tree, 'agy-ai-provider-add'));
+
+  // Toggle externalSubagents ON -> expandable options stay inside Assistance & agents without adding an extra heading
+  findById(tree, 'agy-setting-externalSubagents').props.onCheckedChange(true);
+  await new Promise(r => setImmediate(r));
+  tree = renderTree(React.createElement(panels.Settings));
+  const assistSecExpanded = findAll(tree, n => n.type === 'section' && n.props?.title === '辅助与代理')[0];
+  assert.ok(findById(assistSecExpanded, 'agy-setting-row-externalSubagentsOptions'));
+  assert.deepEqual(collectBetaSectionHeadings(tree), ['翻译', '辅助与代理', '自定义供应商', '模型分配', '关于']);
+  findById(tree, 'agy-setting-externalSubagents').props.onCheckedChange(false);
+  await new Promise(r => setImmediate(r));
+  tree = renderTree(React.createElement(panels.Settings));
+
+  // Verify English & zh-TW group headings have no duplicates either
+  opts = { ...opts, language: 'en' };
+  const enTree = renderTree(React.createElement(panels.Settings));
+  assert.deepEqual(collectBetaSectionHeadings(enTree).slice(0, 4), ['Translation', 'Assistance & agents', 'Custom providers', 'Model selection']);
+  opts = { ...opts, language: 'zh-TW' };
+  const twTree = renderTree(React.createElement(panels.Settings));
+  assert.deepEqual(collectBetaSectionHeadings(twTree).slice(0, 4), ['翻譯', '輔助與代理', '自訂供應商', '模型分配']);
+  opts = { ...opts, language: 'zh-CN' };
+  tree = renderTree(React.createElement(panels.Settings));
 
   // 3. Turn ON betaThinkingTranslate -> sub-drawer uses uniform Select dropdowns
   findById(tree, 'agy-setting-betaThinkingTranslate').props.onCheckedChange(true);
@@ -7127,9 +7341,13 @@ test('Settings Advanced 6th category tab renders inline Beta tags, dropdowns, cu
   const searchInput = findById(tree, 'agy-settings-search');
   for (const [q, expectedId] of [
     ['翻译', 'agy-setting-row-betaThinkingTranslate'],
+    ['Translation', 'agy-setting-row-betaSidebarTitleTranslate'],
     ['thinking', 'agy-setting-row-betaThinkingTranslate'],
     ['ghost', 'agy-setting-row-betaComposerPredict'],
     ['预测', 'agy-setting-row-betaComposerPredict'],
+    ['辅助', 'agy-setting-row-betaComposerPredict'],
+    ['Assistance', 'agy-setting-row-externalSubagents'],
+    ['codex', 'agy-setting-row-externalSubagents'],
     ['anthropic', 'agy-ai-providers-section'],
     ['gemini', 'agy-ai-providers-section']
   ]) {
@@ -8665,30 +8883,50 @@ test('v2.18.0 native-ui env exposes External Subagents RPC & navigation helpers 
 test('overview mounts OverviewExternalWorkers between progress and overviewQuota only when externalSubagents is enabled', async () => {
   const p = page(true);
   p.context.location.pathname = '/c/conv-ov-ext';
-  const children = [];
   let insertCount = 0;
   let env = null;
-  const syncSiblings = () => {
-    for (let i = 0; i < children.length; i++) children[i].nextSibling = children[i + 1] || null;
+  let floating = true;
+  const makeNode = (className = '') => {
+    const attrs = new Map(), css = new Map();
+    return {
+      isConnected: true, className, dataset: {}, children: [],
+      contains(node) { return this === node || this.children.some(child => child.contains?.(node)); },
+      setAttribute: (key, value) => attrs.set(key, value),
+      hasAttribute: key => attrs.has(key),
+      removeAttribute: key => attrs.delete(key),
+      style: { setProperty: (k, v) => css.set(k, v), getPropertyValue: k => css.get(k), removeProperty: k => css.delete(k) },
+      insertBefore(node, before) {
+        insertCount++;
+        if (node.parentElement) node.remove();
+        assert.ok(!before || this.children.includes(before), 'reference node must share the parent');
+        this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, node);
+        node.parentElement = this;
+        node.isConnected = true;
+        const sync = () => this.children.forEach((child, i) => { child.nextSibling = this.children[i + 1] || null; });
+        node.remove = () => {
+          this.children.splice(this.children.indexOf(node), 1);
+          node.isConnected = false;
+          node.parentElement = null;
+          sync();
+        };
+        sync();
+      }
+    };
   };
-  const overview = {
-    isConnected: true,
-    insertBefore(node, before) {
-      insertCount++;
-      const idx = children.indexOf(node);
-      if (idx >= 0) children.splice(idx, 1);
-      node.isConnected = true;
-      node.remove = () => {
-        const pos = children.indexOf(node);
-        if (pos >= 0) children.splice(pos, 1);
-        node.isConnected = false;
-        syncSiblings();
-      };
-      if (before && children.includes(before)) children.splice(children.indexOf(before), 0, node);
-      else children.push(node);
-      syncSiblings();
-    }
-  };
+  const overview = makeNode('flex flex-col');
+  const toolbar = makeNode(), trigger = makeNode(), row = makeNode(), sash = makeNode();
+  let nativeRows = [row];
+  const triggerWrap = makeNode();
+  const body = makeNode('overflow-y-auto');
+  const intermediate = makeNode('flex flex-col');
+  overview.insertBefore(toolbar, null);
+  toolbar.insertBefore(trigger, null);
+  overview.insertBefore(sash, null);
+  overview.insertBefore(row, null);
+  overview.querySelector = sel => sel === '[data-testid="overview-panel-customize-trigger"]' ? trigger : null;
+  overview.querySelectorAll = sel => sel.includes('overview-panel-row-') ? nativeRows : [];
+  overview.getBoundingClientRect = () => ({ top: 93 });
+  overview.closest = sel => floating && sel.includes('overview-panel-host-overlay') ? overview : null;
   let observerCb = null;
   let scheduled = null;
   p.context.MutationObserver = class {
@@ -8726,18 +8964,70 @@ test('overview mounts OverviewExternalWorkers between progress and overviewQuota
   vm.runInContext(source, p.context);
   await new Promise(r => setImmediate(r));
   await new Promise(r => setImmediate(r));
-  assert.equal(children.map(c => c.dataset.agyPowertoolsRoot).join(','), 'progress,overview-external-workers,overview-quota');
-  const stableCount = insertCount;
-  for (let i = 0; i < 4; i++) {
+  const kinds = node => node.children.map(c => c.dataset.agyPowertoolsRoot).filter(Boolean);
+  const all = ['progress', 'overview-external-workers', 'overview-quota'];
+  assert.deepEqual(kinds(overview), all);
+  const pin = toolbar.children[0];
+  assert.deepEqual(toolbar.children, [pin, trigger]);
+  assert.deepEqual(kinds(toolbar), ['overview-pin']);
+  assert.ok(overview.hasAttribute('data-agy-ov-scroll'));
+  assert.ok(toolbar.hasAttribute('data-agy-ov-toolbar'));
+  assert.equal(sash.hasAttribute('data-agy-ov-toolbar'), false);
+  assert.ok(overview.hasAttribute('data-agy-ov-floating'));
+  assert.equal(overview.style.getPropertyValue('--pt-ov-top'), '93px');
+  const css = p.nodes.find(el => el.dataset?.agyDensityStyle === '')?.textContent || '';
+  assert.match(css, /data-agy-ov-scroll[^}]*flex:1 1 auto;min-height:0[^;]*;overflow-y:auto[^;]*;overscroll-behavior:contain/);
+  assert.match(css, /max-block-size:calc\(100vh - var\(--pt-ov-top,72px\) - 16px\)/);
+  floating = false;
+  overview.insertBefore(intermediate, null);
+  intermediate.insertBefore(body, null);
+  body.insertBefore(row, null);
+  body.scrollHeight = body.clientHeight = 120;
+  const remount = () => {
     observerCb?.([{ target: { closest: () => null } }]);
     scheduled?.();
-  }
+  };
+  toolbar.insertBefore(triggerWrap, null);
+  triggerWrap.insertBefore(trigger, null);
+  remount();
+  assert.ok(toolbar.hasAttribute('data-agy-ov-toolbar') === false, 'separate scroll body leaves toolbar outside scroll');
+  assert.deepEqual(kinds(triggerWrap), ['overview-pin']);
+  row.remove();
+  nativeRows = [];
+  remount();
+  assert.deepEqual(kinds(body), all, 'empty native body remains the scroll host');
+  assert.ok(body.hasAttribute('data-agy-ov-native-scroll'));
+  body.remove();
+  remount();
+  assert.ok(toolbar.hasAttribute('data-agy-ov-toolbar'), 'outer toolbar is sticky despite nested trigger');
+  assert.equal(triggerWrap.hasAttribute('data-agy-ov-toolbar'), false);
+  assert.deepEqual(kinds(triggerWrap), ['overview-pin']);
+  intermediate.insertBefore(body, null);
+  body.insertBefore(row, body.children[0]);
+  nativeRows = [row];
+  remount();
+  assert.deepEqual(kinds(body), all);
+  assert.equal(body.children[0], row);
+  assert.deepEqual(kinds(overview), []);
+  assert.deepEqual(toolbar.children, [triggerWrap]);
+  assert.equal(overview.hasAttribute('data-agy-ov-floating'), false);
+  assert.equal(overview.hasAttribute('data-agy-ov-scroll'), false);
+  assert.ok(intermediate.hasAttribute('data-agy-ov-flex'));
+  assert.ok(body.hasAttribute('data-agy-ov-native-scroll'));
+  const stableCount = insertCount;
+  for (let i = 0; i < 4; i++) remount();
   assert.equal(insertCount, stableCount, 'Repeated mount cycles must cause zero insertBefore ping-pong');
 
   // Turning externalSubagents off unmounts overview-external-workers cleanly
   await env.change({ externalSubagents: false });
-  assert.equal(children.map(c => c.dataset.agyPowertoolsRoot).join(','), 'progress,overview-quota');
+  assert.deepEqual(kinds(body), ['progress', 'overview-quota']);
+  await env.change({ externalSubagents: true });
+  assert.deepEqual(kinds(body), all);
   p.context.__agyPowertools.dispose();
+  assert.deepEqual(body.children, [row]);
+  assert.deepEqual(toolbar.children, [triggerWrap]);
+  assert.deepEqual(triggerWrap.children, [trigger]);
+  assert.equal(body.hasAttribute('data-agy-ov-native-scroll'), false);
 });
 
 test('docked aux pane split mounts inside aux-pane-split, respects width persistence & native aux overlay, and cleans up on close/toggle/dispose', async () => {
@@ -9756,4 +10046,1055 @@ test('PR #172: sidebarMonitor receives focus/unfocusedFinishedIds/preview helper
   assert.equal(monitorEnv.getCachedConversationPreview('conv-preview-9')?.prompt, 'Fix tooltip');
 
   p.context.__agyPowertools.dispose();
+});
+
+test('per-session external subagents: docked aux pane hides on empty session B, restores on back to A, respects manual close, and switches directly to session C workers', async () => {
+  const p = page(true);
+  p.context.location.pathname = '/c/conv-a';
+  p.context.innerWidth = 1400;
+  let env = null;
+  const renderedProps = [];
+  const statusCalls = [];
+  const clearCalls = [];
+
+  const makeEl = (width = 0) => {
+    const attrs = new Map();
+    const styleProps = new Map();
+    const el = {
+      dataset: {},
+      style: {
+        flex: '',
+        width: width ? `${width}px` : '',
+        setProperty: (k, v) => styleProps.set(k, v),
+        getPropertyValue: k => styleProps.get(k) || '',
+        removeProperty: k => styleProps.delete(k)
+      },
+      isConnected: true,
+      children: [],
+      _width: width,
+      _left: 0,
+      getBoundingClientRect: () => ({ width: el._width, left: el._left, right: el._left + el._width, top: 0, height: 800 }),
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: k => attrs.get(k) ?? null,
+      removeAttribute: k => attrs.delete(k),
+      hasAttribute: k => attrs.has(k),
+      remove() { el.isConnected = false; },
+      insertBefore(node, before) {
+        const idx = el.children.indexOf(node);
+        if (idx >= 0) el.children.splice(idx, 1);
+        node.isConnected = true;
+        node.parentElement = el;
+        node.remove = () => {
+          const pos = el.children.indexOf(node);
+          if (pos >= 0) el.children.splice(pos, 1);
+          node.isConnected = false;
+        };
+        if (before && el.children.includes(before)) el.children.splice(el.children.indexOf(before), 0, node);
+        else el.children.push(node);
+      }
+    };
+    return el;
+  };
+
+  p.document.createElement = () => {
+    const el = makeEl(0);
+    p.nodes.push(el);
+    return el;
+  };
+
+  const auxSplit = makeEl(1200);
+  const chatPane = makeEl(1200);
+  const nativeSash = makeEl(0);
+  const nativeAux = makeEl(0);
+  nativeAux._left = 1200;
+  auxSplit.children.push(chatPane, nativeSash, nativeAux);
+
+  p.document.querySelector = sel => (sel === '[data-testid="aux-pane-split"]' ? auxSplit : null);
+  p.context.getComputedStyle = () => ({ display: 'flex', visibility: 'visible' });
+  p.context.React = { createElement: (type, props, ...children) => ({ type, props: props || {}, children }) };
+  p.context.ReactDOM = {
+    createRoot() {
+      return {
+        render(tree) { renderedProps.push(tree); },
+        unmount() {}
+      };
+    }
+  };
+  p.context.__agyNativeAdapter.wrap = el => el;
+  p.context.__agyNativeAdapter.installPage = () => true;
+  p.context.__agyNativeAdapter.router = () => ({ navigate: async () => {} });
+  p.context.__agyPanels = value => {
+    env = value;
+    return {
+      Page: () => null,
+      Sidebar: () => null,
+      DockedSubagentPane: props => ({ kind: 'docked', props }),
+      SubagentWorkspaceView: props => ({ kind: 'ws', props }),
+      dispose() {}
+    };
+  };
+
+  const workersByConv = {
+    'conv-a': {
+      ok: true,
+      conversationId: 'conv-a',
+      active: [{ sessionId: 'sub_a1', parentConversationId: 'conv-a', role: 'Alpha Auditor', status: 'running' }],
+      recent: [],
+      totalActiveCount: 1,
+      totalRecentCount: 2
+    },
+    'conv-b': {
+      ok: true,
+      conversationId: 'conv-b',
+      active: [],
+      recent: [],
+      totalActiveCount: 1,
+      totalRecentCount: 2
+    },
+    'conv-c': {
+      ok: true,
+      conversationId: 'conv-c',
+      active: [],
+      recent: [
+        { sessionId: 'sub_c1', parentConversationId: 'conv-c', role: 'Gamma Reviewer', status: 'completed' },
+        { sessionId: 'sub_c2', parentConversationId: 'conv-c', role: 'Gamma Tester', status: 'completed' }
+      ],
+      totalActiveCount: 1,
+      totalRecentCount: 2
+    }
+  };
+
+  const currentSettings = { enabled: true, externalSubagents: true };
+  p.context.__agyInitialSettings = currentSettings;
+  p.context.__agyPowertoolsHost = raw => {
+    const req = JSON.parse(raw);
+    queueMicrotask(() => {
+      if (req.method === 'settings.get') {
+        p.context.__agyPowertoolsReceive(req.id, currentSettings);
+      } else if (req.method === 'state') {
+        p.context.__agyPowertoolsReceive(req.id, { conversationId: req.conversationId, turns: [], requests: [] });
+      } else if (req.method === 'external.workers.status') {
+        statusCalls.push(req);
+        p.context.__agyPowertoolsReceive(req.id, workersByConv[req.conversationId] || { ok: true, active: [], recent: [] });
+      } else if (req.method === 'external.workers.clear') {
+        clearCalls.push(req);
+        p.context.__agyPowertoolsReceive(req.id, { ok: true, clearedCount: 1, active: [], recent: [] });
+      } else {
+        p.context.__agyPowertoolsReceive(req.id, { ok: true });
+      }
+    });
+  };
+
+  vm.runInContext(source, p.context);
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  // 1. Open sub_a1 in conversation A
+  assert.equal(env.currentConversationId(), 'conv-a');
+  env.openExternalSubagent('sub_a1', { role: 'Alpha Auditor', status: 'running' });
+  assert.equal(env.activeAuxSubagent(), 'sub_a1');
+  assert.ok(auxSplit.children.some(c => c.getAttribute('data-testid') === 'agy-ext-aux-pane'));
+
+  // 2. Switch A -> B (B has NO subagents): docked pane immediately hides/unmounts
+  p.context.location.pathname = '/c/conv-b';
+  await env.refreshState();
+  await new Promise(r => setImmediate(r));
+  assert.equal(env.currentConversationId(), 'conv-b');
+  assert.equal(env.activeAuxSubagent(), '');
+  assert.equal(auxSplit.children.some(c => c.getAttribute('data-testid') === 'agy-ext-aux-pane'), false);
+
+  // 3. Switch back B -> A: cleanly restores A's docked subagent sub_a1
+  p.context.location.pathname = '/c/conv-a';
+  await env.refreshState();
+  await new Promise(r => setImmediate(r));
+  assert.equal(env.activeAuxSubagent(), 'sub_a1');
+  assert.ok(auxSplit.children.some(c => c.getAttribute('data-testid') === 'agy-ext-aux-pane'));
+  assert.equal(renderedProps.at(-1)?.props?.conversationId, 'conv-a');
+
+  // 4. Switch directly A -> C (C has its own subagents): switches docked pane to C's sub_c1 (never leaves A's sub_a1)
+  p.context.location.pathname = '/c/conv-c';
+  await env.refreshState();
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  assert.equal(env.currentConversationId(), 'conv-c');
+  assert.equal(env.activeAuxSubagent(), 'sub_c1');
+  assert.ok(auxSplit.children.some(c => c.getAttribute('data-testid') === 'agy-ext-aux-pane'));
+  assert.equal(renderedProps.at(-1)?.props?.conversationId, 'conv-c');
+
+  // 5. Manually close docked pane on C -> switch C -> B -> back to C: respects manual close (does NOT reopen!)
+  env.closeExternalSubagent();
+  assert.equal(env.activeAuxSubagent(), '');
+  assert.equal(auxSplit.children.some(c => c.getAttribute('data-testid') === 'agy-ext-aux-pane'), false);
+  p.context.location.pathname = '/c/conv-b';
+  await env.refreshState();
+  await new Promise(r => setImmediate(r));
+  p.context.location.pathname = '/c/conv-c';
+  await env.refreshState();
+  await new Promise(r => setImmediate(r));
+  assert.equal(env.activeAuxSubagent(), '', 'Manual close on conv-c must be respected when switching back');
+  assert.equal(auxSplit.children.some(c => c.getAttribute('data-testid') === 'agy-ext-aux-pane'), false);
+
+  // 6. Scoped clearExternalWorkers forwards conversationId cleanly
+  await env.clearExternalWorkers({ conversationId: 'conv-c' });
+  assert.equal(clearCalls.at(-1)?.conversationId, 'conv-c');
+  assert.ok(statusCalls.some(c => c.conversationId === 'conv-b'));
+  assert.ok(statusCalls.some(c => c.conversationId === 'conv-c'));
+
+  // 7. GPT P1.2: filterWorkersForConv in native-ui strictly excludes legacy unscoped records even if payload carries conversationId
+  workersByConv['conv-a'] = {
+    ok: true,
+    conversationId: 'conv-a',
+    active: [{ sessionId: 'sub_a1', parentConversationId: 'conv-a', role: 'Alpha Auditor', status: 'running' }],
+    recent: [{ sessionId: 'sub_legacy_1', role: 'Legacy Unscoped', status: 'completed' }],
+    totalActiveCount: 1,
+    totalRecentCount: 1
+  };
+  p.context.location.pathname = '/c/conv-a';
+  await env.refreshState();
+  await new Promise(r => setImmediate(r));
+  const convASeed = env.externalWorkersForConversation('conv-a');
+  assert.deepEqual(convASeed.active.map(w => w.sessionId), ['sub_a1']);
+  assert.deepEqual(convASeed.recent, [], 'Scoped conversation cache must not implicitly include legacy unscoped records');
+
+  p.context.__agyPowertools.dispose();
+});
+
+test('native-host writes active-context.json on state updates when externalSubagents is enabled and forwards conversationId on external worker RPCs', async () => {
+  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { startNativeIntegration } = await import('../lib/native-host.mjs');
+  const { readActiveConversationContext } = await import('../lib/external-agent.mjs');
+
+  const dir = mkdtempSync(join(tmpdir(), 'agy-host-ext-ctx-'));
+  const portFile = join(dir, 'DevToolsActivePort');
+  writeFileSync(portFile, '19223\n/devtools/browser/test\n');
+  writeFileSync(join(dir, 'settings.json'), JSON.stringify({ enabled: true, externalSubagents: true }), 'utf8');
+
+  const fetchBefore = globalThis.fetch;
+  globalThis.fetch = async url => {
+    if (String(url).includes('/json/list')) {
+      return {
+        ok: true,
+        json: async () => [{
+          id: 'win-ctx-1',
+          type: 'page',
+          title: 'Antigravity',
+          url: 'https://127.0.0.1:45124/c/conv-host-a',
+          webSocketDebuggerUrl: 'ws://127.0.0.1:19223/devtools/page/win-ctx-1'
+        }]
+      };
+    }
+    throw new Error(`unexpected fetch: ${url}`);
+  };
+
+  let onEventHandler = null;
+  const replies = new Map();
+  let seq = 1;
+  const extCalls = [];
+  const mockExternalAgent = {
+    async listWorkers(opts) { extCalls.push({ method: 'listWorkers', opts }); return { ok: true, enabled: true, activeWorkers: [], recentWorkers: [] }; },
+    getWorkerStatus(opts) { extCalls.push({ method: 'getWorkerStatus', opts }); return { ok: true, active: [], recent: [] }; },
+    clearRecentWorkers(opts) { extCalls.push({ method: 'clearRecentWorkers', opts }); return { ok: true, clearedCount: 0 }; }
+  };
+
+  let stop;
+  try {
+    stop = startNativeIntegration({
+      parseSessionData: cid => ({ conversationId: cid, requests: [], turns: [], contextWindow: {}, telemetry: {}, workspace: { name: 'repo', path: '/work/repo' } }),
+      portFile,
+      dataDir: dir,
+      wsl: false,
+      onStatus() {},
+      discover: async () => [],
+      externalAgent: mockExternalAgent,
+      connect: async () => ({
+        socket: { addEventListener() {}, close() {} },
+        onEvent(fn) { onEventHandler = fn; },
+        async send(method, params = {}) {
+          if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'f-ctx' } } };
+          if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: 's-ctx' };
+          if (method === 'Runtime.evaluate') {
+            const expr = String(params.expression || '');
+            if (expr.includes('navigator.userAgent')) return { result: { value: { ua: 'Antigravity/2.36.0', isHub: true, sshKind: '', sshHost: '', title: 'Antigravity' } } };
+            const m = expr.match(/globalThis\.__agyPowertoolsReceive\?\.\((\d+),([\s\S]+)\)$/);
+            if (m) replies.set(Number(m[1]), JSON.parse(m[2]));
+          }
+          return { result: { value: true } };
+        }
+      })
+    });
+
+    await stop.ready;
+    await onEventHandler({
+      method: 'Runtime.executionContextCreated',
+      params: { context: { id: 88, origin: 'https://127.0.0.1:45124', auxData: { isDefault: true, frameId: 'f-ctx' } } }
+    });
+    const rpc = async (method, payload = {}) => {
+      const id = seq++;
+      await onEventHandler({
+        method: 'Runtime.bindingCalled',
+        params: { name: '__agyPowertoolsHost', executionContextId: 88, payload: JSON.stringify({ id, method, ...payload }) }
+      });
+      return replies.get(id);
+    };
+
+    await rpc('state', {
+      conversationId: 'conv-host-a',
+      windowFocused: true,
+      runningConversationIds: ['conv-host-a'],
+      subagentParents: { 'native-sub-a': 'conv-host-a' }
+    });
+
+    const ctx1 = readActiveConversationContext(dir);
+    assert.ok(ctx1, 'active-context.json must be written on local state update');
+    assert.equal(ctx1.activeConversationId, 'conv-host-a');
+    assert.deepEqual(ctx1.runningConversationIds, ['conv-host-a']);
+    assert.equal(ctx1.subagentParents['native-sub-a'], 'conv-host-a');
+    assert.equal(ctx1.windows[0]?.cwd, '/work/repo');
+
+    await rpc('state', { conversationId: 'conv-host-b', windowFocused: true, runningConversationIds: [] });
+    const ctx2 = readActiveConversationContext(dir);
+    assert.equal(ctx2.activeConversationId, 'conv-host-b');
+
+    await rpc('external.workers.status', { conversationId: 'conv-host-b' });
+    await rpc('external.workers.list', { conversationId: 'conv-host-b' });
+    await rpc('external.workers.clear', { conversationId: 'conv-host-b' });
+    assert.deepEqual(extCalls[0], { method: 'getWorkerStatus', opts: { conversationId: 'conv-host-b' } });
+    assert.deepEqual(extCalls[1], { method: 'listWorkers', opts: { forceCodexCatalog: false, conversationId: 'conv-host-b' } });
+    assert.deepEqual(extCalls[2], { method: 'clearRecentWorkers', opts: { conversationId: 'conv-host-b' } });
+  } finally {
+    await stop?.();
+    globalThis.fetch = fetchBefore;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Requests table formats timestamps as 19-char YYYY-MM-DD HH:mm:ss across locales and clips .pt-date overflow', () => {
+  const styles = [];
+  let opts = { enabled: true, language: 'ko' };
+  const ts1 = new Date(2026, 10, 30, 12, 54, 36).getTime();
+  const ts2 = new Date(2026, 0, 5, 0, 5, 9).getTime();
+  const dashboardData = {
+    requests: [
+      { id: 'req-ko-1', conversationId: 'conv-1', model: 'Gemini 4 Hydrogen (High)', timestampMs: ts1, inputTokens: 100, cacheReadTokens: 200, outputTokens: 50, cacheHitPercent: 66.7, status: 'success', tps: 80, ttftMs: 500, costUsd: 0.01 },
+      { id: 'req-ko-2', conversationId: 'conv-1', model: 'Gemini 4 Hydrogen (High)', timestampMs: ts2, inputTokens: 100, cacheReadTokens: 0, outputTokens: 20, cacheHitPercent: 0, status: 'success', tps: 50, ttftMs: 400, costUsd: 0.005 }
+    ],
+    errors: []
+  };
+  const passThrough = ({ children }) => children;
+  const ctx = vm.createContext({
+    document: { head: { append(el) { styles.push(el); } }, createElement: () => ({ dataset: {}, textContent: '', remove() {} }) },
+    React: {
+      Fragment: Symbol('Fragment'),
+      createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat() }),
+      useState: init => [typeof init === 'function' ? init() : init, () => {}],
+      useEffect: () => {}
+    },
+    __agyDashboard: {},
+    kT: passThrough, lT: passThrough, mT: passThrough,
+    nT: props => ({ type: 'menu-item', props, children: props.children || [] }),
+    Uy: props => ({ type: 'button', props, children: props.children || [] }),
+    dq: props => ({ type: 'icon', props, children: [] })
+  });
+  vm.runInContext(readFileSync('lib/native-panels.js', 'utf8'), ctx);
+
+  const expand = node => !node || typeof node !== 'object' ? node : Array.isArray(node) ? node.map(expand) : typeof node.type === 'function' ? expand(node.type({ ...(node.props || {}), children: node.children })) : { ...node, children: Array.isArray(node.children) ? node.children.map(expand) : node.children };
+  const findByTestId = (node, id) => !node || typeof node !== 'object' ? null : Array.isArray(node) ? node.reduce((hit, n) => hit || findByTestId(n, id), null) : node.props?.['data-testid'] === id ? node : findByTestId(node.children, id);
+  const collectText = node => node == null || typeof node === 'boolean' ? '' : typeof node === 'string' || typeof node === 'number' ? String(node) : Array.isArray(node) ? node.map(collectText).join(' ') : collectText(node.children);
+
+  const panels = ctx.__agyPanels({ t: s => s, options: () => opts, state: () => ({}), capabilities: () => ({}) });
+
+  // 1. Date cells in the fixed-layout Requests table clip overflow so timestamps cannot overlap the Model column
+  assert.match(styles.map(s => s.textContent).join('\n'), /\.pt-requests \.pt-date\{[^}]*overflow:hidden[^}]*text-overflow:ellipsis/);
+
+  // 2. Timestamps use a fixed 19-char ISO 8601-based local format (YYYY-MM-DD HH:mm:ss) across locales, including zero-padded midnight
+  const renderTableText = () => collectText(findByTestId(expand({ type: panels.EventTable, props: { dashboard: dashboardData }, children: [] }), 'agy-requests-table'));
+  for (const language of ['ko', 'en']) {
+    opts = { enabled: true, language };
+    const text = renderTableText();
+    assert.ok(text.includes('2026-11-30 12:54:36'));
+    assert.ok(text.includes('2026-01-05 00:05:09'));
+    assert.doesNotMatch(text, /\d+시 \d+분 \d+초/);
+  }
+  panels.dispose();
+});
+
+test('SubagentWorkspaceView user prompt bubble uses crisp self-contained rounded border with parent containment and breathing room (no corner clipping)', () => {
+  const panelsSrc = readFileSync('lib/native-panels.js', 'utf8');
+
+  // 1. Scroll host, column, turn, and bubble row prevent horizontal overflow and provide edge breathing room in docked & fullscreen modes
+  assert.match(panelsSrc, /\.pt-subws-scroll\{[^}]*overflow-y:auto;overflow-x:hidden;[^}]*box-sizing:border-box/);
+  assert.match(panelsSrc, /\.pt-subws-page\[data-mode=docked\] \.pt-subws-scroll\{padding:12px 16px\}/);
+  assert.match(panelsSrc, /\.pt-subws-col,\.pt-subws-feed-inner\{[^}]*min-width:0;[^}]*box-sizing:border-box/);
+  assert.match(panelsSrc, /\.pt-subws-turn\{[^}]*width:100%;min-width:0;box-sizing:border-box/);
+  assert.match(panelsSrc, /\.pt-ext-user-bubble-row\{[^}]*padding:1px 2px;box-sizing:border-box/);
+
+  // 2. Bubble frame uses a real 1px border + border-radius:12px + overflow:hidden + background-clip:padding-box (no fragile p-px / 12px-vs-11px seam)
+  assert.match(panelsSrc, /\.pt-ext-user-bubble-frame\{[^}]*max-width:88%;min-width:0;[^}]*border-radius:12px;border:1px solid [^;]+;padding:0;[^}]*background-clip:padding-box;overflow:hidden;box-sizing:border-box/);
+  assert.match(panelsSrc, /\.pt-ext-user-bubble-inner\{[^}]*border-radius:inherit;background:transparent;[^}]*overflow-wrap:anywhere;min-width:0;max-width:100%;box-sizing:border-box/);
+  assert.match(panelsSrc, /html\[data-agy-user-bubble\] \.pt-ext-user-bubble-frame\{border-color:color-mix\([^}]*!important;background:color-mix\([^}]*!important\}/);
+  assert.match(panelsSrc, /html\[data-agy-user-bubble\] \.pt-ext-user-bubble-inner\{background:transparent!important\}/);
+
+  // 3. SubagentWorkspaceView bubble DOM does not inherit conflicting native agy-user-bubble-frame / p-px / max-w-full classes
+  assert.doesNotMatch(panelsSrc, /className:'agy-user-bubble-frame[^']*pt-ext-user-bubble-frame'/);
+  assert.match(panelsSrc, /className:'pt-ext-user-bubble-frame','data-testid':`agy-subws-prompt-frame-\$\{ti\}`/);
+
+  // 4. Flex step/markdown/tool containers enforce min-width:0, max-width:100%, and overflow-wrap:anywhere so long URLs/code blocks never expand the column and clip bubbles or text
+  assert.match(panelsSrc, /\.pt-subws-col,\.pt-subws-feed-inner\{[^}]*max-width:min\(680px,100%\);width:100%;min-width:0;[^}]*box-sizing:border-box/);
+  assert.match(panelsSrc, /\.pt-subws-step\{[^}]*width:100%;min-width:0;max-width:100%;box-sizing:border-box/);
+  assert.match(panelsSrc, /\.pt-ext-native-md-host,\.pt-ext-native-md,\.pt-subws-md\{width:100%;min-width:0;max-width:100%;overflow-wrap:anywhere;word-break:break-word;box-sizing:border-box\}/);
+  assert.match(panelsSrc, /\.pt-ext-native-md pre,\.pt-ext-native-md table,\.pt-subws-md pre\{max-width:100%;overflow-x:auto;box-sizing:border-box\}/);
+  assert.match(panelsSrc, /\.pt-ext-native-md a,\.pt-ext-native-md code,\.pt-subws-md a,\.pt-subws-md code\{overflow-wrap:anywhere;word-break:break-word\}/);
+  assert.match(panelsSrc, /\.pt-ext-native-md pre code,\.pt-subws-md pre code\{white-space:pre;overflow-wrap:normal;word-break:normal\}/);
+  for (const cls of ['.pt-subws-think-body', '.pt-subws-tool', '.pt-subws-tool-detail', '.pt-subws-pre', '.pt-subws-files-card', '.pt-subws-details']) {
+    const escaped = cls.replace('.', '\\.');
+    assert.match(panelsSrc, new RegExp(`${escaped}\\{[^}]*min-width:0;max-width:100%;box-sizing:border-box`), `${cls} must enforce min-width:0;max-width:100%;box-sizing:border-box`);
+  }
+
+  // 5. No unverified Material Symbols names (format_quote / public) are passed to dq
+  assert.doesNotMatch(panelsSrc, /icon\(\s*['"]format_quote['"]/);
+  assert.doesNotMatch(panelsSrc, /['"]public['"]/);
+});
+
+test('SubagentWorkspaceView selection quote renders clamped floating pill, attaches/removes composer chips, serializes blockquotes on send, and clears on session switch', async () => {
+  const panelsSrc = readFileSync('lib/native-panels.js', 'utf8');
+  assert.match(panelsSrc, /\.pt-subws-page\{[^}]*position:relative;/);
+  assert.match(panelsSrc, /\.pt-subws-quote-pop\{[^}]*position:absolute;[^}]*border-radius:9999px/);
+  assert.match(panelsSrc, /\.pt-subws-quote-chip-text\{[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap/);
+
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const addListener = (map, evt, fn) => {
+    if (!map.has(evt)) map.set(evt, new Set());
+    map.get(evt).add(fn);
+  };
+  const removeListener = (map, evt, fn) => { map.get(evt)?.delete(fn); };
+  const emitEvent = (map, evt, payload = {}) => {
+    for (const fn of [...(map.get(evt) || [])]) fn(payload);
+  };
+
+  let activeSelection = null;
+  let removedRanges = 0;
+  let focusCount = 0;
+  let closeCount = 0;
+  let language = 'zh-CN';
+  const sentPayloads = [];
+  let sendBehavior = async (sid, prompt) => {
+    sentPayloads.push({ sid, prompt });
+    return { ok: true };
+  };
+
+  const mockFeedEl = {
+    tagName: 'DIV',
+    contains(node) {
+      let cur = node;
+      while (cur) {
+        if (cur === mockFeedEl) return true;
+        cur = cur.parentNode || cur.parentElement || null;
+      }
+      return false;
+    }
+  };
+  const mockStepBodyEl = {
+    nodeType: 1,
+    tagName: 'DIV',
+    parentNode: mockFeedEl,
+    parentElement: mockFeedEl,
+    closest: () => null
+  };
+  const mockStepTextNode = {
+    nodeType: 3,
+    parentNode: mockStepBodyEl,
+    parentElement: mockStepBodyEl
+  };
+  const mockButtonInsideFeed = {
+    nodeType: 1,
+    tagName: 'BUTTON',
+    parentNode: mockFeedEl,
+    parentElement: mockFeedEl,
+    closest: sel => sel.includes('button') ? {} : null
+  };
+  const mockComposerTextarea = {
+    nodeType: 1,
+    tagName: 'TEXTAREA',
+    parentNode: null,
+    parentElement: null,
+    style: {},
+    focus() { focusCount += 1; },
+    closest: sel => sel.includes('textarea') ? {} : null
+  };
+  const mockPageEl = {
+    getBoundingClientRect: () => ({ left: 100, top: 50, width: 520, height: 460 })
+  };
+
+  const makeSelection = ({ text, node = mockStepTextNode, rect = { left: 260, top: 210, bottom: 230, width: 120, height: 20 }, collapsed = false } = {}) => ({
+    isCollapsed: collapsed,
+    rangeCount: collapsed ? 0 : 1,
+    anchorNode: node,
+    focusNode: node,
+    toString: () => text,
+    getRangeAt: () => ({
+      startContainer: node,
+      endContainer: node,
+      commonAncestorContainer: node,
+      getBoundingClientRect: () => rect
+    }),
+    removeAllRanges() {
+      removedRanges += 1;
+      activeSelection = null;
+    }
+  });
+
+  const hookSlots = [];
+  let hookIdx = 0;
+  const effectSlots = [];
+  let queuedEffects = [];
+
+  const React = {
+    Fragment: Symbol('Fragment'),
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat() }),
+    useState(init) {
+      const idx = hookIdx++;
+      if (idx >= hookSlots.length) hookSlots.push(typeof init === 'function' ? init() : init);
+      return [hookSlots[idx], next => { hookSlots[idx] = typeof next === 'function' ? next(hookSlots[idx]) : next; }];
+    },
+    useRef(init) {
+      const idx = hookIdx++;
+      if (idx >= hookSlots.length) hookSlots.push({ current: init });
+      return hookSlots[idx];
+    },
+    useEffect(effect, deps) { queuedEffects.push({ effect, deps }); },
+    useSyncExternalStore(_sub, getSnap) { return getSnap(); }
+  };
+
+  const passThrough = ({ children }) => children;
+  const ctx = vm.createContext({
+    document: {
+      head: { append() {} },
+      createElement: () => ({ dataset: {}, textContent: '', remove() {} }),
+      addEventListener: (evt, fn) => addListener(docListeners, evt, fn),
+      removeEventListener: (evt, fn) => removeListener(docListeners, evt, fn),
+      getSelection: () => activeSelection,
+      querySelector: () => null,
+      activeElement: null
+    },
+    window: {
+      innerWidth: 800,
+      innerHeight: 600,
+      addEventListener: (evt, fn) => addListener(winListeners, evt, fn),
+      removeEventListener: (evt, fn) => removeListener(winListeners, evt, fn),
+      getSelection: () => activeSelection
+    },
+    React,
+    Uy: props => ({ type: 'button', props, children: props.children || [] }),
+    dq: props => ({ type: 'icon', props, children: [] }),
+    HC: passThrough, IC: passThrough, JC: passThrough, KC: passThrough, GC: passThrough,
+    XP: passThrough, UP: passThrough, TP: passThrough, VP: passThrough,
+    kT: passThrough, lT: passThrough, mT: passThrough, nT: passThrough,
+    setInterval: () => 1, clearInterval() {}, setTimeout: () => 1, clearTimeout() {}
+  });
+  vm.runInContext(panelsSrc, ctx);
+
+  const sessionA = {
+    sessionId: 'sub_q_a',
+    parentConversationId: 'conv-q',
+    role: 'Quote Auditor',
+    model: 'gpt-5',
+    status: 'completed',
+    turns: [{ id: 't1', prompt: 'Check module', steps: [{ text: 'Line 1 bug in parser\nLine 2 detail' }] }]
+  };
+  const sessionB = {
+    sessionId: 'sub_q_b',
+    parentConversationId: 'conv-q',
+    role: 'Second Auditor',
+    model: 'gpt-5',
+    status: 'completed',
+    turns: [{ id: 't2', prompt: 'Inspect other file', steps: [{ text: 'All clean' }] }]
+  };
+
+  const panels = ctx.__agyPanels({
+    t: s => (s === 'Quote' ? (language === 'en' ? 'Quote' : '引用') : s),
+    options: () => ({ enabled: true, language, externalSubagents: true }),
+    state: () => ({ conversationId: 'conv-q' }),
+    capabilities: () => ({}),
+    externalWorkers: () => ({ active: [], recent: [sessionA, sessionB], totalActiveCount: 0, totalRecentCount: 2 }),
+    externalWorkerDetail: id => (id === 'sub_q_a' ? sessionA : id === 'sub_q_b' ? sessionB : null),
+    getExternalWorkerStatus: async () => ({ ok: true, active: [], recent: [sessionA, sessionB], totalActiveCount: 0, totalRecentCount: 2 }),
+    getExternalWorkerDetail: async id => ({ ok: true, session: id === 'sub_q_a' ? sessionA : sessionB }),
+    sendExternalWorkerMessage: (sid, prompt) => sendBehavior(sid, prompt),
+    subscribe: () => () => {},
+    revision: () => 0
+  });
+
+  const expand = node => {
+    if (!node || typeof node !== 'object') return node;
+    if (Array.isArray(node)) return node.map(expand);
+    if (typeof node.type === 'function') return expand(node.type({ ...(node.props || {}), children: node.children }));
+    const children = Array.isArray(node.children) ? node.children.map(expand) : expand(node.children);
+    return { ...node, children };
+  };
+  const findByTestId = (node, id) => {
+    if (!node || typeof node !== 'object') return null;
+    if (Array.isArray(node)) return node.reduce((hit, n) => hit || findByTestId(n, id), null);
+    if (node.props?.['data-testid'] === id) return node;
+    return findByTestId(node.children, id);
+  };
+  const findByClass = (node, cls) => {
+    if (!node || typeof node !== 'object') return null;
+    if (Array.isArray(node)) return node.reduce((hit, n) => hit || findByClass(n, cls), null);
+    if (typeof node.props?.className === 'string' && node.props.className.includes(cls)) return node;
+    return findByClass(node.children, cls);
+  };
+  const collectText = node => {
+    if (node == null || typeof node === 'boolean') return '';
+    if (typeof node === 'string' || typeof node === 'number') return String(node);
+    if (Array.isArray(node)) return node.map(collectText).join('');
+    return collectText(node.children);
+  };
+
+  let curProps = { initialSessionId: 'sub_q_a', conversationId: 'conv-q', mode: 'docked', onClose: () => { closeCount += 1; } };
+  const flushEffects = () => {
+    queuedEffects.forEach(({ effect, deps }, i) => {
+      const prev = effectSlots[i];
+      if (deps && prev?.deps?.length === deps.length && deps.every((d, j) => Object.is(d, prev.deps[j]))) return;
+      prev?.cleanup?.();
+      effectSlots[i] = { deps, cleanup: effect() };
+    });
+    queuedEffects = [];
+  };
+  const render = (nextProps = curProps) => {
+    curProps = nextProps;
+    hookIdx = 0;
+    queuedEffects = [];
+    const tree = expand(panels.SubagentWorkspaceView(curProps));
+    const pageNode = findByTestId(tree, 'agy-subagent-workspace');
+    if (pageNode?.props?.ref) pageNode.props.ref.current = mockPageEl;
+    const feedNode = findByClass(tree, 'pt-subws-feed-inner');
+    if (feedNode?.props?.ref) feedNode.props.ref.current = mockFeedEl;
+    const inputNode = findByTestId(tree, 'agy-ext-subagent-input');
+    if (inputNode?.props?.ref) inputNode.props.ref.current = mockComposerTextarea;
+    flushEffects();
+    return tree;
+  };
+
+  try {
+    let tree = render();
+    assert.equal(findByTestId(tree, 'agy-subws-quote-btn'), null, 'No floating quote button without selection');
+
+    // 1. Selection inside composer textarea or button inside feed must be ignored
+    activeSelection = makeSelection({ text: 'composer text', node: mockComposerTextarea });
+    emitEvent(docListeners, 'mouseup');
+    tree = render();
+    assert.equal(findByTestId(tree, 'agy-subws-quote-btn'), null, 'Selection in composer textarea must be ignored');
+
+    activeSelection = makeSelection({ text: 'button label', node: mockButtonInsideFeed });
+    emitEvent(docListeners, 'mouseup');
+    tree = render();
+    assert.equal(findByTestId(tree, 'agy-subws-quote-btn'), null, 'Selection inside button must be ignored');
+
+    // 2. Valid selection inside message body shows clamped floating "引用" pill
+    activeSelection = makeSelection({
+      text: '  Line 1 bug in parser\nLine 2 detail  ',
+      node: mockStepTextNode,
+      rect: { left: 60, top: 65, bottom: 85, width: 30, height: 20 }
+    });
+    emitEvent(docListeners, 'mouseup');
+    tree = render();
+    let quoteBtn = findByTestId(tree, 'agy-subws-quote-btn');
+    assert.ok(quoteBtn, 'Floating quote pill must render on valid message-body selection');
+    assert.equal(collectText(quoteBtn), '引用');
+    const findNode = (node, pred) => {
+      if (!node || typeof node !== 'object') return null;
+      if (Array.isArray(node)) return node.reduce((hit, n) => hit || findNode(n, pred), null);
+      if (pred(node)) return node;
+      return findNode(node.children, pred);
+    };
+    const pillSvg = findNode(quoteBtn, n => n.type === 'svg');
+    assert.ok(pillSvg, 'Floating quote pill must render an inline <svg> icon instead of Material font format_quote');
+    assert.equal(findNode(quoteBtn, n => n.type === 'icon' && n.props?.name === 'format_quote'), null);
+    assert.equal(quoteBtn.props.style.left, '48px', 'Left coordinate clamps cleanly inside pane bounds');
+    assert.equal(quoteBtn.props.style.top, '43px', 'Top flips below selection when above would clip header');
+
+    // Escape dismisses floating quote pill WITHOUT closing docked pane
+    let escPrevented = false;
+    emitEvent(winListeners, 'keydown', { key: 'Escape', defaultPrevented: false, preventDefault() { escPrevented = true; this.defaultPrevented = true; } });
+    tree = render();
+    assert.equal(escPrevented, true);
+    assert.equal(closeCount, 0, 'Escape while quote pill is open must not close docked pane');
+    assert.equal(findByTestId(tree, 'agy-subws-quote-btn'), null, 'Escape must hide floating quote pill');
+
+    // Re-show pill, verify scroll hides it
+    emitEvent(docListeners, 'selectionchange');
+    tree = render();
+    assert.ok(findByTestId(tree, 'agy-subws-quote-btn'));
+    findByClass(tree, 'pt-subws-scroll').props.onScroll({ currentTarget: { scrollHeight: 500, scrollTop: 10, clientHeight: 400 } });
+    tree = render();
+    assert.equal(findByTestId(tree, 'agy-subws-quote-btn'), null, 'Scroll must hide floating quote pill');
+
+    // Re-show pill, verify outside mousedown hides it, while mousedown on pill prevents selection collapse
+    emitEvent(docListeners, 'mouseup');
+    tree = render();
+    assert.ok(findByTestId(tree, 'agy-subws-quote-btn'));
+    emitEvent(docListeners, 'mousedown', { target: { closest: () => null } });
+    tree = render();
+    assert.equal(findByTestId(tree, 'agy-subws-quote-btn'), null, 'Outside mousedown must hide floating quote pill');
+
+    emitEvent(docListeners, 'mouseup');
+    tree = render();
+    quoteBtn = findByTestId(tree, 'agy-subws-quote-btn');
+    let mdPrevented = false;
+    quoteBtn.props.onMouseDown({ preventDefault() { mdPrevented = true; }, stopPropagation() {} });
+    assert.equal(mdPrevented, true, 'Quote pill mousedown must prevent collapsing selection');
+
+    // 3. Clicking floating quote pill attaches chip, clears selection, hides pill, focuses textarea, and enables Send even with empty draft
+    quoteBtn.props.onClick({ preventDefault() {}, stopPropagation() {} });
+    tree = render();
+    assert.equal(findByTestId(tree, 'agy-subws-quote-btn'), null);
+    assert.equal(removedRanges, 1);
+    assert.equal(focusCount, 1, 'Attaching quote must focus follow-up textarea');
+    assert.equal(collectText(findByTestId(tree, 'agy-subws-quote-chip-text-0')), 'Line 1 bug in parser Line 2 detail');
+    const firstChip = findByTestId(tree, 'agy-subws-quote-chip-0');
+    assert.ok(findNode(firstChip, n => n.type === 'svg'), 'Quote chip must render an inline <svg> icon instead of Material font format_quote');
+    assert.equal(findNode(firstChip, n => n.type === 'icon' && n.props?.name === 'format_quote'), null);
+    assert.equal(findByTestId(tree, 'agy-ext-subagent-send').props.disabled, false, 'Send button enables with attached quote');
+
+    // Attach a second quote and verify English label too
+    language = 'en';
+    activeSelection = makeSelection({ text: 'Second snippet to check', node: mockStepTextNode });
+    emitEvent(docListeners, 'mouseup');
+    tree = render();
+    quoteBtn = findByTestId(tree, 'agy-subws-quote-btn');
+    assert.equal(collectText(quoteBtn), 'Quote');
+    quoteBtn.props.onClick({ preventDefault() {}, stopPropagation() {} });
+    tree = render();
+    assert.ok(findByTestId(tree, 'agy-subws-quote-chip-0'));
+    assert.ok(findByTestId(tree, 'agy-subws-quote-chip-1'));
+
+    // Attach a third quote and remove the middle chip
+    activeSelection = makeSelection({ text: 'Third snippet', node: mockStepTextNode });
+    emitEvent(docListeners, 'mouseup');
+    tree = render();
+    findByTestId(tree, 'agy-subws-quote-btn').props.onClick({ preventDefault() {}, stopPropagation() {} });
+    tree = render();
+    findByTestId(tree, 'agy-subws-quote-remove-1').props.onClick();
+    tree = render();
+    assert.equal(collectText(findByTestId(tree, 'agy-subws-quote-chip-text-0')), 'Line 1 bug in parser Line 2 detail');
+    assert.equal(collectText(findByTestId(tree, 'agy-subws-quote-chip-text-1')), 'Third snippet');
+    assert.equal(findByTestId(tree, 'agy-subws-quote-chip-2'), null);
+
+    // 4. Failed send restores both quotes and draft; successful send serializes Markdown blockquotes + user text and clears composer
+    findByTestId(tree, 'agy-ext-subagent-input').props.onChange({ target: { value: '修复这个' } });
+    tree = render();
+    sendBehavior = async () => ({ ok: false, error: 'temporary error' });
+    findByTestId(tree, 'agy-ext-subagent-send').props.onClick();
+    await new Promise(r => setImmediate(r));
+    tree = render();
+    assert.ok(findByTestId(tree, 'agy-ext-subagent-error'));
+    assert.equal(findByTestId(tree, 'agy-ext-subagent-input').props.value, '修复这个', 'Failed send restores draft');
+    assert.ok(findByTestId(tree, 'agy-subws-quote-chip-1'), 'Failed send restores attached quotes');
+
+    sendBehavior = async (sid, prompt) => {
+      sentPayloads.push({ sid, prompt });
+      return { ok: true };
+    };
+    findByTestId(tree, 'agy-ext-subagent-send').props.onClick();
+    await new Promise(r => setImmediate(r));
+    await new Promise(r => setImmediate(r));
+    tree = render();
+    assert.equal(sentPayloads.length, 1);
+    assert.equal(sentPayloads[0].sid, 'sub_q_a');
+    assert.equal(
+      sentPayloads[0].prompt,
+      '> Line 1 bug in parser\n> Line 2 detail\n\n> Third snippet\n\n修复这个'
+    );
+    assert.equal(findByTestId(tree, 'agy-subws-quotes'), null, 'Successful send clears attached quotes');
+    assert.equal(findByTestId(tree, 'agy-ext-subagent-input').props.value, '');
+
+    // 5. Quote-only send (without additional draft text) submits clean blockquote
+    activeSelection = makeSelection({ text: 'Quote only line', node: mockStepTextNode });
+    emitEvent(docListeners, 'mouseup');
+    tree = render();
+    findByTestId(tree, 'agy-subws-quote-btn').props.onClick({ preventDefault() {}, stopPropagation() {} });
+    tree = render();
+    findByTestId(tree, 'agy-ext-subagent-send').props.onClick();
+    await new Promise(r => setImmediate(r));
+    await new Promise(r => setImmediate(r));
+    tree = render();
+    assert.equal(sentPayloads.at(-1).prompt, '> Quote only line');
+
+    // 6. Session switch clears attached quotes and floating quote pill
+    activeSelection = makeSelection({ text: 'Pending quote before switch', node: mockStepTextNode });
+    emitEvent(docListeners, 'mouseup');
+    tree = render();
+    findByTestId(tree, 'agy-subws-quote-btn').props.onClick({ preventDefault() {}, stopPropagation() {} });
+    tree = render();
+    activeSelection = makeSelection({ text: 'Open pill before switch', node: mockStepTextNode });
+    emitEvent(docListeners, 'mouseup');
+    tree = render();
+    assert.ok(findByTestId(tree, 'agy-subws-quote-chip-0'));
+    assert.ok(findByTestId(tree, 'agy-subws-quote-btn'));
+
+    findByTestId(tree, 'agy-subws-side-row-sub_q_b').props.onClick();
+    tree = render();
+    assert.equal(findByTestId(tree, 'agy-subws-quotes'), null, 'Switching session via sidebar must clear attached quotes');
+    assert.equal(findByTestId(tree, 'agy-subws-quote-btn'), null, 'Switching session via sidebar must hide floating quote pill');
+    assert.equal(/[\u00b7\u2022\u2027\u30fb]/.test(collectText(tree)), false);
+  } finally {
+    effectSlots.forEach(e => e?.cleanup?.());
+    panels.dispose();
+  }
+});
+
+test('QuickPopover and Page Settings panels prevent flex-shrink clipping on direct children', () => {
+  const panelsSrc = readFileSync('lib/native-panels.js', 'utf8');
+  // Unconditional .pt-settings-panel>* flex:none ensures TP cards inside QuickPopover (.pt-qp) never shrink-clip bottom rows
+  assert.match(panelsSrc, /(?:^|\n)\s*\.pt-settings-panel>\*\{box-sizing:border-box;flex:none;width:100%\}/);
+  assert.match(panelsSrc, /\.pt-page \.pt-settings-panel>\*\{max-width:var\(--pt-page-width\);margin-inline:auto\}/);
+  // Non-settings QuickPopover scroll children also never flex-shrink, while .pt-settings stays flex:1;min-height:0
+  assert.match(panelsSrc, /\.pt-qp-scroll>\*:not\(\.pt-settings\)\{flex:none\}/);
+  assert.match(panelsSrc, /\.pt-settings,\.pt-settings-panel\{flex:1;min-width:0;min-height:0\}/);
+});
+
+test('Issue #205: progressOrb sub-toggle nests under Task Progress in Settings and cleanly unmounts ProgressOrb canvas/rAF with zero layout gap when off', () => {
+  const panelsSrc = readFileSync('lib/native-panels.js', 'utf8');
+  const uiSrc = readFileSync('lib/native-ui.js', 'utf8');
+  assert.match(uiSrc, /progress:\s*true,\s*progressOrb:\s*true/);
+  assert.match(panelsSrc, /\.pt-progress-header\[data-no-orb=true\]\{gap:8px\}/);
+
+  const head = { children: [], append(el) { this.children.push(el); } };
+  const doc = {
+    head,
+    body: { append() {} },
+    documentElement: { classList: { contains: () => false } },
+    createElement: tag => ({ tagName: tag.toUpperCase(), dataset: {}, style: {}, remove() {} }),
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  let rafScheduled = 0;
+  let rafCancelled = 0;
+  const hookStates = new Map();
+  let currentComp = 'root';
+  let hookIdx = 0;
+  const ctx = vm.createContext({
+    document: doc,
+    URL,
+    window: { addEventListener() {}, removeEventListener() {}, devicePixelRatio: 1 },
+    location: { pathname: '/powertools' },
+    requestAnimationFrame: () => ++rafScheduled,
+    cancelAnimationFrame: () => { rafCancelled++; },
+    setInterval: () => 1,
+    clearInterval() {},
+    setTimeout: () => 1,
+    clearTimeout() {},
+    React: {
+      Fragment: Symbol('Fragment'),
+      createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat() }),
+      useId: () => 'id-205',
+      useState: init => {
+        const key = `${currentComp}:${hookIdx++}`;
+        if (!hookStates.has(key)) hookStates.set(key, typeof init === 'function' ? init() : init);
+        return [hookStates.get(key), next => { hookStates.set(key, typeof next === 'function' ? next(hookStates.get(key)) : next); }];
+      },
+      useEffect: fn => { fn(); },
+      useRef: v => ({ current: v }),
+      useMemo: fn => fn(),
+      useCallback: fn => fn,
+      useSyncExternalStore: (_, g) => g()
+    },
+    B: { createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat() }) },
+    HC: ({ children }) => children,
+    IC: ({ children }) => children,
+    JC: ({ children }) => children,
+    KC: ({ children }) => children,
+    GC: ({ children }) => children,
+    kT: ({ children }) => children,
+    lT: ({ children }) => children,
+    mT: ({ children }) => children,
+    nT: props => ({ type: 'select-item', props, children: props.children || [] }),
+    Uy: props => ({ type: 'button', props, children: [] }),
+    XP: props => ({ type: 'switch', props, children: [] }),
+    UP: props => ({ type: 'row', props, children: [props.rightElement, props.extraContent] }),
+    TP: ({ children }) => ({ type: 'card', props: {}, children }),
+    VP: ({ children }) => ({ type: 'section', props: {}, children }),
+    dq: props => ({ type: 'icon', props, children: [] }),
+    Sy: ({ children }) => children,
+    Wz: ({ children }) => children
+  });
+  vm.runInContext(panelsSrc, ctx);
+
+  const collect = (node, out = []) => {
+    if (!node || typeof node !== 'object') return out;
+    if (Array.isArray(node)) { for (const c of node) collect(c, out); return out; }
+    out.push(node);
+    if (Array.isArray(node.children)) collect(node.children, out);
+    if (node.props?.children) collect(node.props.children, out);
+    return out;
+  };
+  const expand = node => {
+    if (!node || typeof node !== 'object') return node;
+    if (Array.isArray(node)) return node.map(expand);
+    if (typeof node.type === 'function') {
+      const prevComp = currentComp, prevIdx = hookIdx;
+      currentComp = `${prevComp}>${node.type.name || 'fn'}:${node.props?.key ?? ''}`;
+      hookIdx = 0;
+      try {
+        return expand(node.type({ ...(node.props || {}), children: node.children }));
+      } finally {
+        currentComp = prevComp;
+        hookIdx = prevIdx;
+      }
+    }
+    return { ...node, children: Array.isArray(node.children) ? node.children.map(expand) : node.children };
+  };
+
+  let opts = { enabled: true, language: 'zh-CN', progress: true, progressOrb: true };
+  const changes = [];
+  const sampleState = {
+    conversationId: 'c-205',
+    progress: {
+      status: 'running',
+      phase: 'tool',
+      phaseDetail: 'read_file',
+      tasks: [
+        { title: 'Inspect', status: 'complete' },
+        { title: 'Edit', status: 'running' }
+      ],
+      toolCount: 3,
+      elapsedMs: 4200
+    }
+  };
+  const panels = ctx.__agyPanels({
+    adapter: { router: () => ({ navigate() {} }) },
+    t: s => s,
+    version: '2.19.2',
+    defaults: opts,
+    project: { name: 'Agy Powertools', githubUrl: 'https://github.com/whitzard0421/agy-powertools', subscriptionUrl: '' },
+    options: () => opts,
+    settingsError: () => '',
+    state: () => sampleState,
+    currentState: () => sampleState,
+    account: () => null,
+    dashboard: () => null,
+    estimates: () => [],
+    capabilities: () => ({ contextSelectionEnabled: false }),
+    proxyStatus: () => null,
+    accounts: () => null,
+    updateNotice: () => null,
+    updateInstallState: () => ({ status: 'idle' }),
+    consumeExpandUpdateNotes: () => false,
+    consumeScrollToAbout: () => false,
+    beamPreview: () => false,
+    setBeamPreview() {},
+    sidebarBeamPreview: () => false,
+    setSidebarBeamPreview() {},
+    quotaTone: () => '',
+    request: async () => ({}),
+    change: patch => { changes.push(patch); },
+    subscribe: () => () => {},
+    revision: () => 0,
+    platform: 'win32'
+  });
+
+  // 1. Progress() with progressOrb: true mounts ProgressOrb
+  hookStates.clear(); currentComp = 'Progress'; hookIdx = 0;
+  const onProgress = expand(panels.Progress());
+  const onNodes = collect(onProgress);
+  const onHeader = onNodes.find(n => n.props?.className === 'pt-progress-header');
+  assert.ok(onHeader);
+  assert.equal(onHeader.props['data-no-orb'], undefined);
+  assert.ok(onNodes.find(n => n.props?.['data-testid'] === 'agy-progress-orb'));
+  assert.ok(onNodes.find(n => n.type === 'canvas'));
+
+  // 2. Progress() with progressOrb: false unmounts ProgressOrb cleanly (no canvas, no rAF, clean header children)
+  rafScheduled = 0;
+  opts = { ...opts, progressOrb: false };
+  hookStates.clear(); currentComp = 'Progress'; hookIdx = 0;
+  const offProgress = expand(panels.Progress());
+  const offNodes = collect(offProgress);
+  const offHeader = offNodes.find(n => n.props?.className === 'pt-progress-header');
+  assert.ok(offHeader);
+  assert.equal(offHeader.props['data-no-orb'], 'true');
+  assert.equal(offNodes.find(n => n.props?.['data-testid'] === 'agy-progress-orb'), undefined);
+  assert.equal(offNodes.find(n => n.type === 'canvas'), undefined);
+  assert.equal(rafScheduled, 0, 'ProgressOrb off must not schedule any rAF');
+  // Header children contain ONLY heading + percentage (no leftover orb wrapper)
+  const truthyHeaderKids = offHeader.children.filter(Boolean);
+  assert.deepEqual(truthyHeaderKids.map(c => c.props?.className), ['pt-progress-heading', 'pt-progress-pct']);
+
+  // 3. Settings panel under Features shows progressOrb sub-drawer when progress is ON, triggers env.change, and hides when progress is OFF
+  opts = { enabled: true, language: 'zh-CN', progress: true, progressOrb: true };
+  hookStates.clear(); currentComp = 'Settings'; hookIdx = 0;
+  let settingsTree = expand(panels.Settings());
+  collect(settingsTree).find(n => n.props?.['data-testid'] === 'agy-settings-cat-features').props.onClick();
+  currentComp = 'Settings'; hookIdx = 0;
+  settingsTree = expand(panels.Settings());
+  const settingsNodes = collect(settingsTree);
+  const orbRow = settingsNodes.find(n => n.props?.['data-testid'] === 'agy-setting-row-progressOrb');
+  const orbSwitch = settingsNodes.find(n => n.props?.['data-testid'] === 'agy-setting-progressOrb');
+  assert.ok(orbRow);
+  assert.ok(orbSwitch);
+  assert.equal(orbSwitch.props.checked, true);
+  orbSwitch.props.onCheckedChange(false);
+  assert.deepEqual(JSON.parse(JSON.stringify(changes)), [{ progressOrb: false }]);
+
+  opts = { enabled: true, language: 'zh-CN', progress: false, progressOrb: true };
+  currentComp = 'Settings'; hookIdx = 0;
+  const parentOffSettings = expand(panels.Settings());
+  assert.equal(collect(parentOffSettings).find(n => n.props?.['data-testid'] === 'agy-setting-row-progressOrb'), undefined);
+  assert.equal(collect(parentOffSettings).find(n => n.props?.['data-testid'] === 'agy-setting-progressOrb'), undefined);
+
+  panels.dispose();
+});
+
+test('same-version bundleHash mismatch disposes and re-initializes native-ui and native-client, while identical bundleHash stays idempotent', () => {
+  const clientSource = readFileSync(new URL('../lib/native-client.js', import.meta.url), 'utf8');
+  const p = page(true);
+  p.context.B = { createElement: () => ({}) };
+  p.context.globalThis = p.context;
+
+  // 1. Mount initial native-client + native-ui with bundleHash A
+  p.context.__agyBundleHash = 'aaaaaaaaaaaaaaaa';
+  vm.runInContext(clientSource, p.context);
+  const adapterA = p.context.__agyNativeAdapter;
+  assert.equal(adapterA.bundleHash, 'aaaaaaaaaaaaaaaa');
+  assert.equal(adapterA.active, true);
+
+  vm.runInContext(source, p.context);
+  const uiA = p.context.__agyPowertools;
+  assert.equal(uiA.bundleHash, 'aaaaaaaaaaaaaaaa');
+  assert.equal(uiA.status.healthy, true);
+  const nodesAfterA = p.nodes.length;
+
+  // 2. Re-injecting with the SAME version and SAME bundleHash is a no-op (idempotent)
+  vm.runInContext(clientSource, p.context);
+  assert.equal(p.context.__agyNativeAdapter, adapterA);
+  assert.equal(adapterA.active, true);
+  vm.runInContext(source, p.context);
+  assert.equal(p.context.__agyPowertools, uiA);
+  assert.equal(p.nodes.length, nodesAfterA);
+
+  // 3. Re-injecting with the SAME version and a DIFFERENT bundleHash disposes old instances and re-mounts cleanly
+  p.context.__agyBundleHash = 'bbbbbbbbbbbbbbbb';
+  vm.runInContext(clientSource, p.context);
+  const adapterB = p.context.__agyNativeAdapter;
+  assert.notEqual(adapterB, adapterA);
+  assert.equal(adapterA.active, false);
+  assert.equal(adapterB.active, true);
+  assert.equal(adapterB.bundleHash, 'bbbbbbbbbbbbbbbb');
+
+  let uiADisposed = false;
+  const origDisposeA = uiA.dispose;
+  uiA.dispose = () => { uiADisposed = true; origDisposeA(); };
+  vm.runInContext(source, p.context);
+  const uiB = p.context.__agyPowertools;
+  assert.equal(uiADisposed, true);
+  assert.notEqual(uiB, uiA);
+  assert.equal(uiB.bundleHash, 'bbbbbbbbbbbbbbbb');
+  assert.equal(uiB.status.healthy, true);
+  assert.ok(p.nodes.length > nodesAfterA);
+
+  uiB.dispose();
+  assert.equal(p.context.__agyPowertools, undefined);
+  assert.equal(adapterB.active, false);
 });
