@@ -140,7 +140,7 @@ test('fetchRemoteAccountQuota exchanges expired token, sends Antigravity 2.x UA,
   assert.equal(res.groups.length, 2);
   assert.equal(res.tier?.id, 'g1-ultra-tier');
   assert.equal(calls.length, 3);
-  assert.ok(calls[2].headers['User-Agent'].startsWith('antigravity/2.36.0 '));
+  assert.equal(calls[2].headers['User-Agent'], 'antigravity/hub/2.36.0');
   assert.equal(calls[2].headers.Authorization, 'Bearer ya29.fresh');
 });
 
