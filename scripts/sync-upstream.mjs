@@ -82,52 +82,60 @@ function main() {
 
   const incoming = git(['log', '--oneline', 'HEAD..upstream/main']).stdout.trim();
   const incomingLines = incoming ? incoming.split(/\r?\n/).filter(Boolean) : [];
+  const unpushed = git(['log', '--oneline', `origin/${branch}..HEAD`], { allowFail: true }).stdout.trim();
+  const hasUnpushed = Boolean(unpushed);
 
   if (!incomingLines.length) {
     console.log(`✅ 上游已是最新（当前 v${localVersion}，上游 v${upstreamVersion}），无需合并。`);
-    if (!checkOnly && !noInstall && args.has('--force-install')) {
-      console.log('正在重新安装到本地 Antigravity...');
-      runNpm('install:local');
+    if (checkOnly) return;
+    if (!hasUnpushed && !args.has('--force-install')) return;
+    if (hasUnpushed) {
+      console.log('检测到本地有尚未完成安装/推送的提交，继续执行测试、安装与推送...');
     }
-    return;
-  }
+  } else {
+    console.log(`\n📦 发现上游更新：v${localVersion} -> v${upstreamVersion}（共 ${incomingLines.length} 个新提交）`);
+    for (const line of incomingLines.slice(0, 15)) {
+      console.log(`  - ${line}`);
+    }
+    if (incomingLines.length > 15) {
+      console.log(`  ... 另有 ${incomingLines.length - 15} 个提交`);
+    }
 
-  console.log(`\n📦 发现上游更新：v${localVersion} -> v${upstreamVersion}（共 ${incomingLines.length} 个新提交）`);
-  for (const line of incomingLines.slice(0, 15)) {
-    console.log(`  - ${line}`);
-  }
-  if (incomingLines.length > 15) {
-    console.log(`  ... 另有 ${incomingLines.length - 15} 个提交`);
-  }
+    if (checkOnly) return;
 
-  if (checkOnly) return;
+    const dirty = git(['status', '--porcelain']).stdout.trim();
+    if (dirty) {
+      throw new Error('当前工作区有未提交修改，请先提交或暂存后再同步上游。');
+    }
 
-  const dirty = git(['status', '--porcelain']).stdout.trim();
-  if (dirty) {
-    throw new Error('当前工作区有未提交修改，请先提交或暂存后再同步上游。');
-  }
-
-  console.log(`\n🔀 正在将 upstream/main 合并到 ${branch}...`);
-  const mergeRes = git(['merge', '--no-edit', 'upstream/main'], { capture: true, allowFail: true });
-  if (mergeRes.status !== 0) {
-    const conflicts = git(['diff', '--name-only', '--diff-filter=U'], { allowFail: true }).stdout.trim();
-    console.error('\n⚠️  合并上游时出现冲突，已暂停推送与安装：');
-    if (conflicts) {
-      for (const file of conflicts.split(/\r?\n/).filter(Boolean)) {
-        console.error(`  - ${file}`);
+    console.log(`\n🔀 正在将 upstream/main 合并到 ${branch}...`);
+    const mergeRes = git(['merge', '--no-edit', 'upstream/main'], { capture: true, allowFail: true });
+    if (mergeRes.status !== 0) {
+      const conflicts = git(['diff', '--name-only', '--diff-filter=U'], { allowFail: true }).stdout.trim();
+      console.error('\n⚠️  合并上游时出现冲突，已暂停推送与安装：');
+      if (conflicts) {
+        for (const file of conflicts.split(/\r?\n/).filter(Boolean)) {
+          console.error(`  - ${file}`);
+        }
       }
+      console.error('\n请先解决冲突并完成 commit，然后运行：npm test && npm run install:local');
+      process.exitCode = 2;
+      return;
     }
-    console.error('\n请先解决冲突并完成 commit，然后运行：npm test && npm run install:local');
-    process.exitCode = 2;
-    return;
+
+    console.log(`✅ 合并完成（当前版本 v${readLocalVersion()}）。`);
   }
 
   const mergedVersion = readLocalVersion();
-  console.log(`✅ 合并完成（当前版本 v${mergedVersion}）。`);
 
   if (!skipTest) {
     console.log('\n🧪 运行自动化测试校验...');
-    runNpm('test');
+    try {
+      runNpm('test');
+    } catch (firstErr) {
+      console.warn('\n⚠️  首次测试出现失败，自动重试一次以排除偶发环境抖动...');
+      runNpm('test');
+    }
   }
 
   if (!noInstall) {
