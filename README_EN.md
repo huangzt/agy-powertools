@@ -264,7 +264,22 @@ Every option applies live across the 6 categorized tabs in **Powertools -> Setti
 
 ---
 
+## Community Extensions
+
+The extensions listed below are maintained and distributed independently by community authors and are not bundled with official Powertools releases. They coexist with Powertools through documented boundaries (such as marking injected DOM roots with `data-agy-ext-root`); installation, compatibility, and issue tracking belong to each project's repository. Review third-party code and risks before installing.
+
+- **[agy-supplier-models](https://github.com/holoiallo/agy-supplier-models)** (by [`@holoiallo`](https://github.com/holoiallo), [Releases](https://github.com/holoiallo/agy-supplier-models/releases)): Standalone companion plugin that reuses Powertools custom provider configurations to surface third-party models in the native model selector for direct main-chat use, tool calling, and mixed-model workflows.
+
+---
+
 ## Changelog
+
+### v2.19.4
+
+**Bug Fixes**
+- `updates` Fix false rollbacks on Windows in-app updates when the candidate sidecar `/health` check times out: fall back to verifying the live renderer version, bundle fingerprint, and healthy state over loopback CDP while confirming the same candidate sidecar PID and identity remain alive before and after verification (adapted from PR #213 with post-probe PID verification, thanks @xiaojinlucky)
+- `windows` Fix `install.ps1` / `uninstall.ps1` failing under PowerShell `ConstrainedLanguage` mode by using `$env:APPDATA` and `node --version`, and add redacted diagnostics plus actionable UI notices in `credential-vault` when `Add-Type` is blocked by ConstrainedLanguage policy (#210, thanks @Ceasers)
+- `progress` Keep the 3D task progress orb animating when enabled even if OS reduced-motion is active (matching #174), while preserving automatic pause on window blur or hide (#215, thanks @Myoontyee)
 
 ### v2.19.3
 
