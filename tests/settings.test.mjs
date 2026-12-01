@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
   AUTO_ALLOW_SCOPES,
+  AUTO_SWITCH_QUOTA_GROUPS,
   COMPOSER_HALO_TONES,
   COMPOSER_INDICATOR_TONES,
   createSettingsStore,
@@ -490,7 +491,7 @@ test('native-host settings.export and settings.import RPCs strip proxy credentia
             if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: 'script-1' };
             if (method === 'Runtime.evaluate') {
               const expr = String(params.expression || '');
-              if (expr.includes('navigator.userAgent')) return { result: { value: { ua: 'Antigravity/2.35.2', sshKind: '', sshHost: '', title: target.title } } };
+              if (expr.includes('navigator.userAgent')) return { result: { value: { ua: 'Antigravity/2.35.2', isHub: true, sshKind: '', sshHost: '', title: target.title } } };
               if (expr.includes('globalThis.__agyPowertoolsReceive')) {
                 const match = expr.match(/globalThis\.__agyPowertoolsReceive\?\.\((\d+),([\s\S]+)\)$/);
                 if (match) replies.push({ id: Number(match[1]), payload: JSON.parse(match[2]) });
@@ -609,30 +610,36 @@ test('multi-device sync settings validate, normalize SSH hosts, and keep local-o
     assert.equal(initial.syncDeviceName, '');
     assert.equal(initial.syncSshHosts, '');
     assert.equal(initial.syncPrivacyMode, false);
+    assert.equal(initial.syncSharedQuotaPool, false);
 
     const updated = store.set({
       syncEnabled: true,
       syncDir: '  C:\\Sync\\agy-powertools  ',
       syncDeviceName: '  PC-Perso  ',
       syncSshHosts: 'nas, user@100.64.0.2:2222 ; nas',
-      syncPrivacyMode: true
+      syncPrivacyMode: true,
+      syncSharedQuotaPool: true
     });
     assert.equal(updated.syncEnabled, true);
     assert.equal(updated.syncDir, 'C:\\Sync\\agy-powertools');
     assert.equal(updated.syncDeviceName, 'PC-Perso');
     assert.equal(updated.syncSshHosts, 'nas, user@100.64.0.2:2222');
     assert.equal(updated.syncPrivacyMode, true);
+    assert.equal(updated.syncSharedQuotaPool, true);
 
     assert.throws(() => store.set({ syncSshHosts: '-oProxyCommand=calc' }), /设置选项无效/);
     assert.throws(() => store.set({ syncSshHosts: 'nas;rm -rf /' }), /设置选项无效/);
     assert.throws(() => store.set({ syncDir: 'bad\npath' }), /设置选项无效/);
+    assert.throws(() => store.set({ syncSharedQuotaPool: 'yes' }), /设置选项无效/);
 
     const exported = exportSettingsPayload(store.get());
     for (const localKey of ['syncEnabled', 'syncDir', 'syncDeviceName', 'syncSshHosts']) {
       assert.equal(NON_PORTABLE_SETTING_KEYS.has(localKey), true);
       assert.equal(Object.hasOwn(exported.settings, localKey), false);
     }
+    assert.equal(NON_PORTABLE_SETTING_KEYS.has('syncSharedQuotaPool'), false);
     assert.equal(exported.settings.syncPrivacyMode, true);
+    assert.equal(exported.settings.syncSharedQuotaPool, true);
 
     const sanitized = sanitizeImportedSettings({
       format: SETTINGS_EXPORT_FORMAT,
@@ -643,14 +650,26 @@ test('multi-device sync settings validate, normalize SSH hosts, and keep local-o
         syncDeviceName: 'Other',
         syncSshHosts: 'other-nas',
         syncPrivacyMode: false,
+        syncSharedQuotaPool: false,
         compact: true
       }
     });
     assert.equal(sanitized.patch.syncPrivacyMode, false);
+    assert.equal(sanitized.patch.syncSharedQuotaPool, false);
     assert.equal(Object.hasOwn(sanitized.patch, 'syncEnabled'), false);
     assert.equal(Object.hasOwn(sanitized.patch, 'syncDir'), false);
     assert.equal(Object.hasOwn(sanitized.patch, 'syncDeviceName'), false);
     assert.equal(Object.hasOwn(sanitized.patch, 'syncSshHosts'), false);
+
+    const roundtrip = sanitizeImportedSettings(JSON.stringify(exported));
+    assert.equal(roundtrip.patch.syncSharedQuotaPool, true);
+    const badSharedImport = sanitizeImportedSettings({
+      format: SETTINGS_EXPORT_FORMAT,
+      schemaVersion: 1,
+      settings: { syncSharedQuotaPool: 'yes', compact: true }
+    });
+    assert.equal(Object.hasOwn(badSharedImport.patch, 'syncSharedQuotaPool'), false);
+    assert.ok(badSharedImport.skippedKeys.includes('syncSharedQuotaPool'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1360,6 +1379,54 @@ test('updateChannel defaults to stable, validates stable|beta, and round-trips a
 
     assert.equal(store.reset().updateChannel, 'stable');
     assert.equal(store.get().updateChannel, 'stable');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #250: autoSwitchQuotaGroup defaults to any, validates any|active|gemini|claude, and stays non-portable alongside autoSwitchAccount', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-autoswitch-quota-group-'));
+  try {
+    assert.deepEqual([...AUTO_SWITCH_QUOTA_GROUPS], ['any', 'active', 'gemini', 'claude']);
+    const store = createSettingsStore(dir);
+    assert.equal(DEFAULT_SETTINGS.autoSwitchQuotaGroup, 'any');
+    assert.equal(store.get().autoSwitchQuotaGroup, 'any');
+    assert.equal(NON_PORTABLE_SETTING_KEYS.has('autoSwitchQuotaGroup'), true);
+
+    for (const mode of ['active', 'gemini', 'claude', 'any']) {
+      store.set({ autoSwitchQuotaGroup: mode });
+      assert.equal(createSettingsStore(dir).get().autoSwitchQuotaGroup, mode);
+    }
+
+    store.set({ autoSwitchQuotaGroup: 'gemini' });
+    const before = readFileSync(join(dir, 'settings.json'), 'utf8');
+    for (const bad of [
+      { autoSwitchQuotaGroup: 'argon' },
+      { autoSwitchQuotaGroup: 'all' },
+      { autoSwitchQuotaGroup: 'Gemini' },
+      { autoSwitchQuotaGroup: '' },
+      { autoSwitchQuotaGroup: true },
+      { autoSwitchQuotaGroup: null },
+      { autoSwitchQuotaGroup: 1 }
+    ]) {
+      assert.throws(() => store.set(bad), /设置/);
+    }
+    assert.equal(readFileSync(join(dir, 'settings.json'), 'utf8'), before);
+
+    const exported = exportSettingsPayload({ ...store.get(), autoSwitchAccount: true, autoSwitchQuotaGroup: 'gemini' }, { pluginVersion: '2.19.6' });
+    assert.equal(Object.hasOwn(exported.settings, 'autoSwitchAccount'), false);
+    assert.equal(Object.hasOwn(exported.settings, 'autoSwitchQuotaGroup'), false);
+
+    const imported = sanitizeImportedSettings({
+      format: SETTINGS_EXPORT_FORMAT,
+      schemaVersion: SETTINGS_EXPORT_SCHEMA_VERSION,
+      settings: { autoSwitchAccount: true, autoSwitchQuotaGroup: 'claude', compact: false }
+    });
+    assert.deepEqual(imported.patch, { compact: false });
+    assert.deepEqual(imported.skippedKeys.sort(), ['autoSwitchAccount', 'autoSwitchQuotaGroup']);
+
+    assert.equal(store.reset().autoSwitchQuotaGroup, 'any');
+    assert.equal(store.get().autoSwitchQuotaGroup, 'any');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

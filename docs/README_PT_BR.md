@@ -224,6 +224,32 @@ Cada opção entra em vigor imediatamente em **Powertools -> Configurações** e
 
 ## Registro de alterações
 
+### v2.19.7
+
+**Novidades**
+- `accounts` Adiciona `autoSwitchQuotaGroup` ("Grupo de cota de disparo": `any` / `active` / `gemini` / `claude`, padrão `any`) em Configurações -> Contas -> Troca automática, traduzido nos 13 idiomas da interface, para controlar qual grupo de cota dispara pré-verificações de 5%, troca automática por esgotamento e classificação de contas candidatas (#250, obrigado a @Ceasers)
+
+**Correções e confiabilidade**
+- `quota` Corrige a contagem dupla de `segDelta` em breves oscilações ou repiques de `remainingFraction` usando soma telescópica em trechos contíguos com checkpoints monotonicamente decrescentes e recorte reforçado de `cycleStartMs` (#253, obrigado a @fanchengliu)
+- `sidebar` Mantém visíveis no grupo de conversas em execução da barra lateral as tarefas `/btw` em segundo plano após trocar de conversa (sondagens limitadas a 4 s e expiração em 60 s) (#252, obrigado a @Ceasers), e restringe as verificações de turno ativo do Beta AI à conversa atual para que tarefas em segundo plano não bloqueiem chats ociosos ou novos (PR #257, obrigado a @nyt999sq)
+- `ui` Adiciona uma trilha de fundo fechada, sutil e adaptável ao tema atrás dos halos de cota parciais ou vazios do compositor para facilitar a leitura do progresso restante, e reduz o feixe de trabalho para ~20 fps quando a janela perde o foco mas continua visível em vez de congelar no meio do trajeto, mantendo a pausa total quando oculta (#254, obrigado a @axunhiro-source)
+- `windows` Inicia o Antigravity com `windowsHide: false` a partir dos atalhos diretos do Windows para que a janela principal apareça imediatamente (#256, obrigado a @sfgawrgarf)
+- `subagent` Adiciona fallbacks de catálogo Codex com `models_cache.json` (limite de 4 MiB) e `[desktop] enabled-reasoning-efforts` com TTL de 15 s para o cache degradado de `config.toml`, preserva o esforço de raciocínio salvo do Codex com um aviso não degradado para modelos não configurados (13 idiomas) e sincroniza `phase` em tempo real no `SubagentWorkspaceView` (PR #255, obrigado a @nyt999sq)
+
+### v2.19.6
+
+**Novidades**
+- `overview` Adiciona a coluna "TTFT médio" (`Avg TTFT`) logo após "Custo" em Estatísticas do modelo da Visão geral nos 13 idiomas da interface, excluindo automaticamente despejos finais em buffer (`isBufferedTailFlush`) quando houver amostras reais em streaming (PR #234, obrigado a @qimengdunjia; filtragem de despejo em buffer inspirada no PR #239, obrigado a @Hi-Jiajun)
+- `sync` Adiciona a opção "Pool de cota compartilhado (Grupo familiar)", desativada por padrão, em Sincronização de uso entre dispositivos para dispositivos sincronizados que compartilham uma mesma cota familiar entre contas diferentes, corrigindo também a filtragem de cota semanal em "Todas as contas" e a recuperação de `remoteGapLocked` em sincronizações atrasadas (#237, obrigado a @Fang-Zang)
+
+**Correções e confiabilidade**
+- `subagent` Corrige o deadlock de encerramento acima de 150 s no MCP stdio, o travamento de pipes stdio em processos netos de Shell/Codex, pausas de `Retry-After` sem limite, o fallback de `max_completion_tokens` e cortes em limites UTF-8 na compactação, além de condições de corrida entre processos em `live-status.json` (#244, obrigado a @GavinYeow123); aumenta o padrão do watchdog de inatividade do Codex para 15 minutos com heartbeat de crescimento do arquivo rollout e `idleTimeoutMs` configurável (#247, obrigado a @SmileYangzy)
+- `backend` Resolve 7 casos extremos críticos do backend: persistência de `availableModels` ao recarregar contas, exportação de `workspace` em `parseSessionData`, escalonamento para `SIGKILL` no `app-server` do Codex, blocos de código Markdown com CRLF no tradutor, incompatibilidade de chave no cache de ausências das notas de versão localizadas, proteção de escrita de configurações do Sidecar e precificação de modelos pelo prefixo mais longo com validações de números finitos e datas (PR #241, obrigado a @GavinYeow123)
+- `ui` Corrige o vazamento de RAF a 60 fps ao passar o cursor sobre o `ProgressOrb` concluído, a tempestade de `MutationObserver` a 2 Hz e o fallback para perda de contexto WebGL no `ComposerWorkingBeam`, a sondagem de alertas a 4 Hz em janelas ocultas e o estado travado ao redimensionar a barra lateral por arraste (PR #242, obrigado a @GavinYeow123); impede que a `WebContentsView` do navegador integrado do Antigravity cubra o painel acoplado de subagentes (#248, obrigado a @SmileYangzy)
+- `windows` Usa como fallback o `%APPDATA%\Antigravity\bin\agy-node.cmd` incluído nos atalhos diretos do Windows (PR #240, obrigado a @statertly-pixel) e desacopla o worker de reinicialização do Windows do `cmd.exe` para que o `conhost.exe` feche corretamente em vez de permanecer aberto (#238, obrigado a @sfgawrgarf)
+- `security` Preserva atributos i18n atualizados dinamicamente, impede a escalada de permissão automática `once -> session` e reforça a ocultação de credenciais em URLs de proxy, IPv6 `CONNECT` e SOCKS5 conforme RFC 1928 (PR #243, obrigado a @GavinYeow123); exige sondagem explícita do hub CDP antes da vinculação RPC, protege RPCs `file.*` em janelas remotas ou não sondadas, remove `x-api-key`/`x-goog-api-key` em redirecionamentos diretos entre origens e endurece a limpeza do inicializador no macOS e as verificações `.cmd`/ADS no Windows (#246, obrigado a @GavinYeow123)
+- `perf` Atualiza a busca em transcrições para E/S assíncrona com orçamento, pré-filtro de consulta escapada em JSON e recuperação precisa do turno final e título; amplia o cache de análise do banco para um LRU de 128 entradas com cache por carimbo de arquivo em `subagents.stats`, limita o cache de `usage-sync` com limpeza de snapshots SSH órfãos e aplica limite de 10 MiB por arquivo e timeouts de regex isolados em Worker nas ferramentas do espaço de trabalho (#245, obrigado a @GavinYeow123)
+
 ### v2.19.5
 
 **Novidades**

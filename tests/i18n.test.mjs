@@ -594,6 +594,59 @@ test('Settings translations and editable placeholders follow language changes an
   }
 });
 
+test('attribute localization preserves dynamic React title/placeholder updates without reverting to stale first translation', () => {
+  const attrs = new Map([['title', 'Hide breakdown'], ['placeholder', 'Search shortcuts...']]);
+  const btn = {
+    nodeType: 1,
+    tagName: 'BUTTON',
+    isConnected: true,
+    closest: () => null,
+    getAttribute: k => attrs.get(k) ?? null,
+    setAttribute: (k, v) => attrs.set(k, v),
+    hasAttribute: k => attrs.has(k),
+    removeAttribute: k => attrs.delete(k)
+  };
+  let observerCb = null;
+  const document = {
+    nodeType: 9,
+    createTreeWalker: () => ({ nextNode: () => null }),
+    querySelectorAll: selector => selector.includes('[placeholder]') ? [btn] : []
+  };
+  const context = vm.createContext({
+    document,
+    NodeFilter: { SHOW_TEXT: 4 },
+    MutationObserver: class {
+      constructor(cb) { observerCb = cb; }
+      observe() {}
+      disconnect() {}
+    },
+    __agyToZhTw: toZhTw
+  });
+  vm.runInContext(readFileSync('lib/native-i18n.js', 'utf8'), context);
+  context.__agyLocalization.apply('zh-CN', false);
+  assert.equal(btn.getAttribute('title'), '隐藏明细');
+  assert.equal(btn.getAttribute('placeholder'), '搜索快捷键...');
+
+  // Simulate React updating title to another translatable string and placeholder to an untranslated dynamic value
+  btn.setAttribute('title', 'Notification settings');
+  btn.setAttribute('placeholder', 'Dynamic custom hint #42');
+  observerCb([{ type: 'attributes', target: btn }]);
+
+  assert.equal(btn.getAttribute('title'), '通知设置');
+  assert.equal(btn.getAttribute('data-agy-original-title'), 'Notification settings');
+  assert.equal(btn.getAttribute('placeholder'), 'Dynamic custom hint #42');
+  assert.equal(btn.hasAttribute('data-agy-original-placeholder'), false);
+
+  // Switching language translates from the NEW original, not the stale initial value
+  context.__agyLocalization.apply('zh-TW', false);
+  assert.equal(btn.getAttribute('title'), '通知設定');
+  assert.equal(btn.getAttribute('placeholder'), 'Dynamic custom hint #42');
+
+  context.__agyLocalization.dispose();
+  assert.equal(btn.getAttribute('title'), 'Notification settings');
+  assert.equal(btn.getAttribute('placeholder'), 'Dynamic custom hint #42');
+});
+
 import { getLocalePack, SUPPORTED_LANGUAGES } from '../lib/locales/index.mjs';
 import { nativeSource, swarmI18nSource } from '../lib/native-host.mjs';
 
@@ -886,6 +939,7 @@ test('disabled integration serves the selected pack and scoped overrides through
       socket:{addEventListener(){},close(){}},onEvent(callback){receiveEvent=callback;},async send(method,params){
         if(method==='Page.getFrameTree')return {frameTree:{frame:{id:'frame'}}};
         if(method==='Page.addScriptToEvaluateOnNewDocument')return {identifier:'script'};
+        if (method === 'Runtime.evaluate' && params?.expression?.includes('navigator.userAgent')) return { result: { value: { isHub: true } } };
         if(params?.expression?.startsWith('globalThis.__agyPowertoolsReceive?.('))vm.runInNewContext(params.expression,{__agyPowertoolsReceive:(id,data)=>{reply=JSON.parse(JSON.stringify(data));}});
         return {result:{value:false}};
       }
@@ -1778,5 +1832,174 @@ test('Update channel selector strings localize cleanly across all 12 languages w
       if (mustDifferFromEn) assert.notEqual(rendered, en, `${lang}: untranslated ${en}`);
       assert.doesNotMatch(rendered, forbiddenDot, `${lang}: forbidden dot in ${en}`);
     }
+  }
+});
+
+test('Model statistics Avg TTFT column header localizes cleanly across all 13 languages without forbidden dots', () => {
+  const source = readFileSync('lib/native-i18n.js', 'utf8');
+  const doc = { nodeType: 9, createTreeWalker: () => ({ nextNode: () => null }), querySelectorAll: () => [] };
+  const ctx = vm.createContext({
+    document: doc,
+    NodeFilter: { SHOW_TEXT: 4 },
+    MutationObserver: class { observe() {} disconnect() {} },
+    __agyToZhTw: toZhTw
+  });
+  vm.runInContext(source, ctx);
+  const { uiText } = ctx.__agyI18n;
+  const forbiddenDot = /[\u00b7\u2022\u2027\u30fb]/u;
+
+  assert.equal(uiText('平均首字', 'Avg TTFT', 'zh-CN'), '平均首字');
+  assert.equal(uiText('平均首字', 'Avg TTFT', 'zh-TW'), '平均首字');
+  assert.equal(uiText('平均首字', 'Avg TTFT', 'en'), 'Avg TTFT');
+  assert.equal(packLanguages.length, 10);
+  assert.ok(packLanguages.includes('th'));
+
+  for (const lang of packLanguages) {
+    const pack = getLocalePack(lang);
+    ctx.__agyLocalePack = pack;
+    assert.ok(Object.hasOwn(pack.uiEntries, 'Avg TTFT') && pack.uiEntries['Avg TTFT']?.trim(), `${lang}: missing uiEntries[Avg TTFT]`);
+    const rendered = uiText('平均首字', 'Avg TTFT', lang);
+    assert.equal(rendered, pack.uiEntries['Avg TTFT'], `${lang}: uiText mismatch for Avg TTFT`);
+    assert.notEqual(rendered, 'Avg TTFT', `${lang}: untranslated Avg TTFT`);
+    assert.doesNotMatch(rendered, forbiddenDot, `${lang}: forbidden dot in Avg TTFT`);
+  }
+
+  ctx.__agyLocalePack = getLocalePack('th');
+  assert.equal(uiText('平均首字', 'Avg TTFT', 'th'), 'TTFT เฉลี่ย');
+});
+
+test('Issue #237 Shared quota pool toggle strings localize cleanly across all 13 languages without forbidden dots', () => {
+  const source = readFileSync('lib/native-i18n.js', 'utf8');
+  const doc = { nodeType: 9, createTreeWalker: () => ({ nextNode: () => null }), querySelectorAll: () => [] };
+  const ctx = vm.createContext({
+    document: doc,
+    NodeFilter: { SHOW_TEXT: 4 },
+    MutationObserver: class { observe() {} disconnect() {} },
+    __agyToZhTw: toZhTw
+  });
+  vm.runInContext(source, ctx);
+  const { uiText } = ctx.__agyI18n;
+  const forbiddenDot = /[\u00b7\u2022\u2027\u30fb]/u;
+
+  const pairs = [
+    [
+      '共享同一额度池（家庭组）',
+      '共享同一額度池（家庭組）',
+      'Shared quota pool (Family Group)'
+    ],
+    [
+      '默认关闭。多设备同步的不同账号共用同一家庭组额度时开启，将同步请求合并计入当前 5h 与周额度估算及概览默认视图。',
+      '預設關閉。多裝置同步的不同帳號共用同一家庭組額度時開啟，將同步請求合併計入目前 5h 與週額度估算及概覽預設檢視。',
+      'Off by default. Enable when synced devices use different accounts sharing one family quota pool, merging synced requests into 5h/weekly quota estimates and Overview.'
+    ]
+  ];
+
+  assert.equal(toZhTw('合并'), '合併');
+  assert.equal(packLanguages.length, 10);
+  for (const [zh, tw, en] of pairs) {
+    assert.equal(uiText(zh, en, 'zh-CN'), zh);
+    assert.equal(uiText(zh, en, 'zh-TW'), tw);
+    assert.equal(uiText(zh, en, 'en'), en);
+    assert.doesNotMatch(zh, forbiddenDot);
+    assert.doesNotMatch(tw, forbiddenDot);
+    assert.doesNotMatch(en, forbiddenDot);
+  }
+
+  for (const lang of packLanguages) {
+    const pack = getLocalePack(lang);
+    ctx.__agyLocalePack = pack;
+    for (const [zh, , en] of pairs) {
+      assert.ok(Object.hasOwn(pack.uiEntries, en) && pack.uiEntries[en]?.trim(), `${lang}: missing uiEntries[${en}]`);
+      const rendered = uiText(zh, en, lang);
+      assert.equal(rendered, pack.uiEntries[en], `${lang}: uiText mismatch for ${en}`);
+      assert.notEqual(rendered, en, `${lang}: untranslated ${en}`);
+      assert.doesNotMatch(rendered, forbiddenDot, `${lang}: forbidden dot in ${en}`);
+    }
+  }
+});
+
+test('Issue #250 Auto-switch trigger quota group strings localize cleanly across all 13 languages without forbidden dots', () => {
+  const source = readFileSync('lib/native-i18n.js', 'utf8');
+  const doc = { nodeType: 9, createTreeWalker: () => ({ nextNode: () => null }), querySelectorAll: () => [] };
+  const ctx = vm.createContext({
+    document: doc,
+    NodeFilter: { SHOW_TEXT: 4 },
+    MutationObserver: class { observe() {} disconnect() {} },
+    __agyToZhTw: toZhTw
+  });
+  vm.runInContext(source, ctx);
+  const { uiText } = ctx.__agyI18n;
+  const forbiddenDot = /[\u00b7\u2022\u2027\u30fb]/u;
+
+  const pairs = [
+    ['触发额度分组', '觸發額度分組', 'Trigger quota group'],
+    [
+      '控制哪组 5 小时或周额度耗尽时触发自动切号，并同步按该分组筛选候选账号。',
+      '控制哪組 5 小時或週額度耗盡時觸發自動切號，並同步按該分組篩選候選帳號。',
+      'Choose which 5h or weekly quota group triggers auto-switch and ranks candidate accounts.'
+    ],
+    ['任意分组（默认）', '任意分組（預設）', 'Any group (default)'],
+    ['跟随当前模型分组', '跟隨目前模型分組', 'Follow active model group'],
+    ['仅 Gemini 额度', '僅 Gemini 額度', 'Gemini quota only'],
+    ['仅 Claude 与 GPT 额度', '僅 Claude 與 GPT 額度', 'Claude & GPT quota only']
+  ];
+
+  assert.equal(packLanguages.length, 10);
+  for (const [zh, tw, en] of pairs) {
+    assert.equal(uiText(zh, en, 'zh-CN'), zh);
+    assert.equal(uiText(zh, en, 'zh-TW'), tw);
+    assert.equal(uiText(zh, en, 'en'), en);
+    assert.doesNotMatch(zh, forbiddenDot);
+    assert.doesNotMatch(tw, forbiddenDot);
+    assert.doesNotMatch(en, forbiddenDot);
+  }
+
+  for (const lang of packLanguages) {
+    const pack = getLocalePack(lang);
+    ctx.__agyLocalePack = pack;
+    for (const [zh, , en] of pairs) {
+      assert.ok(Object.hasOwn(pack.uiEntries, en) && pack.uiEntries[en]?.trim(), `${lang}: missing uiEntries[${en}]`);
+      const rendered = uiText(zh, en, lang);
+      assert.equal(rendered, pack.uiEntries[en], `${lang}: uiText mismatch for ${en}`);
+      assert.notEqual(rendered, en, `${lang}: untranslated ${en}`);
+      assert.doesNotMatch(rendered, forbiddenDot, `${lang}: forbidden dot in ${en}`);
+    }
+  }
+});
+
+test('PR #255 Unconfigured Codex model warning localizes cleanly across zh-CN, zh-TW, en, and all 10 locale packs without forbidden dots', () => {
+  const source = readFileSync('lib/native-i18n.js', 'utf8');
+  const doc = { nodeType: 9, createTreeWalker: () => ({ nextNode: () => null }), querySelectorAll: () => [] };
+  const ctx = vm.createContext({
+    document: doc,
+    NodeFilter: { SHOW_TEXT: 4 },
+    MutationObserver: class { observe() {} disconnect() {} },
+    __agyToZhTw: toZhTw
+  });
+  vm.runInContext(source, ctx);
+  const { uiText } = ctx.__agyI18n;
+  const forbiddenDot = /[\u00b7\u2022\u2027\u30fb]/u;
+
+  const zh = '当前所选模型不在本机 Codex 已配置模型列表中，请重新选择或刷新目录。';
+  const tw = '目前所選模型不在本機 Codex 已配置模型清單中，請重新選擇或重新整理目錄。';
+  const en = 'Selected model is not in local configured Codex models; re-select or refresh catalog.';
+
+  assert.equal(toZhTw(zh), tw);
+  assert.equal(uiText(zh, en, 'zh-CN'), zh);
+  assert.equal(uiText(zh, en, 'zh-TW'), tw);
+  assert.equal(uiText(zh, en, 'en'), en);
+  assert.doesNotMatch(zh, forbiddenDot);
+  assert.doesNotMatch(tw, forbiddenDot);
+  assert.doesNotMatch(en, forbiddenDot);
+
+  assert.equal(packLanguages.length, 10);
+  for (const lang of packLanguages) {
+    const pack = getLocalePack(lang);
+    ctx.__agyLocalePack = pack;
+    assert.ok(Object.hasOwn(pack.uiEntries, en) && pack.uiEntries[en]?.trim(), `${lang}: missing uiEntries[${en}]`);
+    const rendered = uiText(zh, en, lang);
+    assert.equal(rendered, pack.uiEntries[en], `${lang}: uiText mismatch for ${en}`);
+    assert.notEqual(rendered, en, `${lang}: untranslated ${en}`);
+    assert.doesNotMatch(rendered, forbiddenDot, `${lang}: forbidden dot in ${en}`);
   }
 });

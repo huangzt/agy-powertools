@@ -224,6 +224,32 @@ sh ./install.sh
 
 ## 変更履歴
 
+### v2.19.7
+
+**新機能**
+- `accounts` 設定 -> アカウント -> 自動切り替えに「トリガー対象のクォータグループ」（`autoSwitchQuotaGroup`、`any` / `active` / `gemini` / `claude`、既定値 `any`）を全 13 UI 言語対応で追加し、5% 事前チェックや枯渇時の自動切り替え、候補アカウント順位付けの対象グループを制御可能に（#250、@Ceasers 氏に感謝）
+
+**バグ修正と信頼性**
+- `quota` `remainingFraction` の一時的な跳ね返りや揺らぎで `segDelta` が二重計上される不具合を、単調減少チェックポイントを用いた連続区間テレスコーピングと強化した `cycleStartMs` クリッピングで修正（#253、@fanchengliu 氏に感謝）
+- `sidebar` 会話を切り替えた後もバックグラウンドで実行中の `/btw` サイド質問タスクをサイドバー実行中会話グループに表示し続けるよう対応（4 秒間隔スロットル監視、60 秒有効期限）（#252、@Ceasers 氏に感謝）。あわせて Beta AI の実行中ターン判定を現在の会話に限定し、バックグラウンドタスクが待機中や新規の会話をロックしないよう修正（PR #257、@nyt999sq 氏に感謝）
+- `ui` 一部または空のコンポーザークォータハロー背後にテーマ適応型の控えめな閉軌道トラックを追加して残量進捗の視認性を向上。さらにウィンドウが非フォーカスでも表示されている間はワーキングビームを途中停止させず約 20fps へスロットルし、非表示時は完全に一時停止するよう改善（#254、@axunhiro-source 氏に感謝）
+- `windows` Windows 直接起動ショートカットから `windowsHide: false` で Antigravity を起動し、メインウィンドウが即座に表示されるよう修正（#256、@sfgawrgarf 氏に感謝）
+- `subagent` Codex カタログに `models_cache.json`（上限 4 MiB）と `[desktop] enabled-reasoning-efforts` のフォールバックおよび 15 秒の縮退 `config.toml` キャッシュ TTL を追加し、保存済み Codex 推論強度を維持しつつ未構成モデル時は非縮退警告を全 13 言語で表示、さらに `SubagentWorkspaceView` でライブ `phase` を同期（PR #255、@nyt999sq 氏に感謝）
+
+### v2.19.6
+
+**新機能**
+- `overview` 概要の「モデル統計」テーブルで「費用」列の右側に「平均 TTFT」（`Avg TTFT`）列を全 13 UI 言語対応で追加し、実際のストリーミングサンプルが存在する場合は末尾バッファフラッシュ（`isBufferedTailFlush`）を自動除外（PR #234、@qimengdunjia 氏に感謝、末尾バッファ除外の発想は PR #239 を参考、@Hi-Jiajun 氏に感謝）
+- `sync` マルチデバイス利用状況の同期にデフォルト無効の「共有クォータプール（ファミリーグループ）」トグルを追加し、異なるアカウントで同一ファミリーグループのクォータを共有する同期デバイスを合算できるように対応。あわせて「すべてのアカウント」の週間クォータ絞り込みと遅延同期時の `remoteGapLocked` 回復を修正（#237、@Fang-Zang 氏に感謝）
+
+**バグ修正と信頼性**
+- `subagent` MCP stdio 終了時の 150 秒超デッドロック、Shell/Codex 孫プロセスの stdio パイプハング、上限なしの `Retry-After` 待機、圧縮時の `max_completion_tokens` フォールバックと UTF-8 境界切り詰め、および `live-status.json` のプロセス間競合を修正（#244、@GavinYeow123 氏に感謝）。Codex 非アクティブ監視の既定タイムアウトを 15 分に引き上げ、rollout ファイル増加によるハートビートと設定可能な `idleTimeoutMs` を導入（#247、@SmileYangzy 氏に感謝）
+- `backend` 7 件のコアバックエンド境界ケースを解消：アカウント再読み込み時の `availableModels` 永続化、`parseSessionData` の `workspace` エクスポート、Codex `app-server` への `SIGKILL` エスカレーション、翻訳器での CRLF Markdown コードフェンス処理、多言語リリースノートの未命中キャッシュキー不一致、Sidecar 設定の書き込みガード、および有限数値と日付の検証を備えた最長一致プレフィックスによるモデル課金計算（PR #241、@GavinYeow123 氏に感謝）
+- `ui` 完了後の `ProgressOrb` ホバーによる 60fps RAF リーク、`ComposerWorkingBeam` の 2Hz `MutationObserver` ストームと WebGL コンテキストロスト時のフォールバック、非表示ウィンドウでの 4Hz アラートポーリング、およびサイドバードラッグリサイズ状態の固着を修正（PR #242、@GavinYeow123 氏に感謝）。Antigravity 内蔵ブラウザの `WebContentsView` がドック表示中のサブエージェントペインを覆い隠す問題を防止（#248、@SmileYangzy 氏に感謝）
+- `windows` Windows 直接起動ショートカットで同梱の `%APPDATA%\Antigravity\bin\agy-node.cmd` へフォールバックするよう対応（PR #240、@statertly-pixel 氏に感謝）。さらに Windows 再起動ワーカーを `cmd.exe` から切り離し、`conhost.exe` が残留せず確実に終了するよう改善（#238、@sfgawrgarf 氏に感謝）
+- `security` 動的に更新される i18n 属性を保持し、`once -> session` への自動承認エスカレーションを防止するとともに、プロキシ URL 認証情報のマスク処理、IPv6 `CONNECT`、RFC 1928 SOCKS5 処理を強化（PR #243、@GavinYeow123 氏に感謝）。RPC バインド前の明示的な CDP ハブプローブを必須化し、リモートまたは未プローブウィンドウでの `file.*` RPC を保護、直接クロスオリジンリダイレクト時に `x-api-key`/`x-goog-api-key` を除去し、macOS ランチャーのクリーンアップと Windows の `.cmd`/ADS チェックを厳格化（#246、@GavinYeow123 氏に感謝）
+- `perf` 会話ログ検索を JSON エスケープ済みクエリ事前フィルタと正確な末尾ターンとタイトルの復元を備えた予算制御付き非同期 I/O へ刷新し、DB 解析キャッシュを 128 エントリの LRU へ拡張して `subagents.stats` にファイルスタンプキャッシュを追加。`usage-sync` キャッシュの上限設定と孤立 SSH スナップショットの整理に加え、ワークスペースツールに 10 MiB ファイル上限と Worker 分離の正規表現タイムアウトを適用（#245、@GavinYeow123 氏に感謝）
+
 ### v2.19.5
 
 **新機能**

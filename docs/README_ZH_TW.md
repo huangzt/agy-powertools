@@ -224,6 +224,32 @@ sh ./install.sh
 
 ## 更新日誌
 
+### v2.19.7
+
+**新功能**
+- `accounts` 在「設定 -> 帳號 -> 自動切號」下新增「觸發額度分組」（`autoSwitchQuotaGroup`，支援 `any` / `active` / `gemini` / `claude`，預設 `any`），控制哪組額度觸發 5% 預檢、耗盡自動切號與候選帳號排序，涵蓋全部 13 種介面語言（#250，感謝 @Ceasers）
+
+**問題修正與可靠性**
+- `quota` 修正 `remainingFraction` 短暫反彈或抖動造成的 `segDelta` 重複計算問題，改以連續下行區間的伸縮差值與單調下行檢查點處理，並強化 `cycleStartMs` 邊界裁剪（#253，感謝 @fanchengliu）
+- `sidebar` 切換會話後仍於側邊欄「進行中」分組持續追蹤背景執行的 `/btw` 側邊對話任務（4 秒節流探測、60 秒過期）（#252，感謝 @Ceasers）；將 Beta AI 執行中輪次檢查限定在目前會話，避免背景任務鎖定閒置或新建會話（PR #257，感謝 @nyt999sq）
+- `ui` 為未滿或已耗盡的輸入框額度光環加入低干擾主題自適應閉合底軌，讓剩餘額度進度更清晰可辨；視窗失焦但仍可見時將輸入框流光節流至約 20fps 而非中途定格，視窗隱藏時則維持完全暫停（#254，感謝 @axunhiro-source）
+- `windows` Windows 直接啟動捷徑改以 `windowsHide: false` 啟動 Antigravity，讓主視窗立即顯示（#256，感謝 @sfgawrgarf）
+- `subagent` 為 Codex 模型目錄新增 `models_cache.json`（4 MiB 上限）與 `[desktop] enabled-reasoning-efforts` 回退及 15 秒降級 `config.toml` 快取 TTL，保留已儲存的 Codex 思考深度並在所選模型未設定時提供非降級提示（涵蓋全部 13 種語言），同時於 `SubagentWorkspaceView` 即時同步 `phase`（PR #255，感謝 @nyt999sq）
+
+### v2.19.6
+
+**新功能**
+- `overview` 概覽「模型統計」表於「費用」欄右側新增「平均首字」（`Avg TTFT`）欄並涵蓋全部 13 種介面語言，當存在真實串流樣本時自動排除緩衝尾包更新樣本（`isBufferedTailFlush`）（PR #234，感謝 @qimengdunjia；尾包過濾靈感參考 PR #239，感謝 @Hi-Jiajun）
+- `sync` 多裝置用量同步新增預設關閉的「共享同一額度池（家庭組）」開關，供不同帳號共用同一家庭組額度的已同步裝置合併計算，同時修正「全部帳號」週額度篩選與延遲同步下的 `remoteGapLocked` 復原問題（#237，感謝 @Fang-Zang）
+
+**問題修正與可靠性**
+- `subagent` 修正 MCP stdio 結束時 150s+ 死結、Shell/Codex 孫處理程序 stdio 管線卡住、未設上限的 `Retry-After` 休眠、壓縮 `max_completion_tokens` 回退與 UTF-8 邊界截斷，以及 `live-status.json` 跨處理程序競態問題（#244，感謝 @GavinYeow123）；將 Codex 閒置看門狗預設逾時提高至 15 分鐘，新增 rollout 檔案成長心跳與可設定的 `idleTimeoutMs`（#247，感謝 @SmileYangzy）
+- `backend` 解決 7 項核心後端邊界情況：重新載入帳號時保留 `availableModels`、`parseSessionData` 匯出 `workspace`、Codex `app-server` 升級 `SIGKILL` 強制終止、翻譯器處理 CRLF Markdown 程式碼區塊圍欄、本地化更新說明未命中快取鍵不符、Sidecar 設定寫入防護，以及最長前綴模型定價比對與有限數值/日期防護（PR #241，感謝 @GavinYeow123）
+- `ui` 修正 `ProgressOrb` 完成後懸停觸發的 60fps RAF 洩漏、`ComposerWorkingBeam` 2Hz `MutationObserver` 風暴與 WebGL 上下文遺失回退、隱藏視窗 4Hz 警示輪詢及側邊欄拖曳調整寬度狀態卡死問題（PR #242，感謝 @GavinYeow123）；防止 Antigravity 內建瀏覽器 `WebContentsView` 遮擋停靠的子代理面板（#248，感謝 @SmileYangzy）
+- `windows` Windows 直接啟動捷徑回退使用內建 `%APPDATA%\Antigravity\bin\agy-node.cmd`（PR #240，感謝 @statertly-pixel），並將 Windows 重新啟動背景工作程序與 `cmd.exe` 分離，讓 `conhost.exe` 正常關閉而不再殘留（#238，感謝 @sfgawrgarf）
+- `security` 保留動態更新的 i18n 屬性、防止自動允許權限由 `once -> session` 越權升級，並強化代理 URL 憑證遮蔽、IPv6 `CONNECT` 與 RFC 1928 SOCKS5 處理（PR #243，感謝 @GavinYeow123）；要求綁定 RPC 前先完成明確的 CDP Hub 探測、保護遠端或未探測視窗上的 `file.*` RPC、直連跨來源重新導向時移除 `x-api-key`/`x-goog-api-key`，並收緊 macOS 啟動器清理與 Windows `.cmd`/ADS 檢查（#246，感謝 @GavinYeow123）
+- `perf` 將對話記錄搜尋升級為具預算控制的非同步 I/O，支援 JSON 跳脫查詢預篩與精準尾部輪次/標題復原；DB 解析快取擴充至 128 筆 LRU 並為 `subagents.stats` 加入檔案時間戳快取；限制 `usage-sync` 快取大小並清理孤立 SSH 快照；工作區工具強制 10 MiB 檔案上限與 Worker 隔離的正規表示式逾時防護（#245，感謝 @GavinYeow123）
+
 ### v2.19.5
 
 **新功能**

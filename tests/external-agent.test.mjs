@@ -8,6 +8,8 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  statSync,
+  truncateSync,
   utimesSync,
   writeFileSync
 } from 'node:fs';
@@ -15,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { setImmediate as nextTurn } from 'node:timers/promises';
+import { setImmediate as nextTurn, setTimeout as delay } from 'node:timers/promises';
 import { completeText } from '../lib/ai-provider.mjs';
 import {
   computeLineDiffStats,
@@ -48,6 +50,42 @@ function makeTempDir(prefix = 'agy-ext-test-') {
     clean: () => rmSync(dir, { recursive: true, force: true })
   };
 }
+
+test('run_command timeout terminates a grandchild holding inherited stdio', { timeout: 8000 }, async t => {
+  const tmp = makeTempDir();
+  t.after(tmp.clean);
+  const pidPath = join(tmp.dir, 'grandchild.pid');
+  const script = [
+    'const { spawn } = require("node:child_process")',
+    'const { writeFileSync } = require("node:fs")',
+    'const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: ["ignore", "inherit", "inherit"], windowsHide: true })',
+    'child.once("spawn", () => { writeFileSync(process.argv[1], String(child.pid)); console.log("grandchild started"); })',
+    'setInterval(() => {}, 1000)'
+  ].join('; ');
+  let pid;
+  t.after(() => {
+    if (pid) {
+      try { process.kill(pid, 'SIGKILL'); } catch {}
+    }
+  });
+  const result = await executeWorkspaceTool({
+    name: 'run_command',
+    args: { command: process.execPath, args: ['-e', script, pidPath], timeoutMs: 2000 },
+    workspaceRoot: tmp.dir,
+    permission: 'workspace-exec'
+  });
+  pid = Number(readFileSync(pidPath, 'utf8'));
+  assert.equal(result.timedOut, true);
+  assert.match(result.output, /grandchild started/);
+  if (process.platform === 'win32') {
+    const isAlive = () => {
+      try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
+    };
+    for (let i = 0; i < 20 && isAlive(); i++) await delay(50);
+    assert.equal(isAlive(), false);
+    pid = undefined;
+  }
+});
 
 test('computeLineDiffStats and globToRegExp handle edge cases accurately', () => {
   assert.deepEqual(computeLineDiffStats('', ''), { addedLines: 0, removedLines: 0 });
@@ -259,6 +297,57 @@ test('workspace sandbox enforces containment, glob_files, bounded read_file, acc
   } finally {
     root.clean();
   }
+});
+
+test('workspace reads, edits and overwrites reject oversized existing files before loading them', async t => {
+  const workspaceRoot = mkdtempSync(join(tmpdir(), 'agy-workspace-file-cap-'));
+  t.after(() => rmSync(workspaceRoot, { recursive: true, force: true }));
+  const path = 'large.txt';
+  const targetFile = join(workspaceRoot, path);
+  const maxBytes = 10 * 1024 * 1024;
+  writeFileSync(targetFile, 'existing');
+  truncateSync(targetFile, maxBytes + 1);
+  const touchedFiles = new Map();
+
+  for (const [name, args] of [
+    ['read_file', { path }],
+    ['write_file', { path, content: 'new content' }],
+    ['edit_file', { path, target: 'existing', replacement: 'changed' }]
+  ]) {
+    const result = await executeWorkspaceTool({ name, args, workspaceRoot, permission: 'workspace-write', touchedFiles });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'file-too-large');
+    assert.equal(result.sizeBytes, maxBytes + 1);
+    assert.equal(result.maxBytes, maxBytes);
+  }
+  assert.equal(statSync(targetFile).size, maxBytes + 1);
+  assert.equal(touchedFiles.size, 0);
+});
+
+test('workspace search preserves regex matches, rejects oversized patterns, and handles cancellation and deadlines', async t => {
+  const workspaceRoot = mkdtempSync(join(tmpdir(), 'agy-workspace-search-'));
+  t.after(() => rmSync(workspaceRoot, { recursive: true, force: true }));
+  mkdirSync(join(workspaceRoot, 'nested'));
+  writeFileSync(join(workspaceRoot, 'nested', 'input.txt'), 'entry 12\nEntry 34\nsomething else');
+  const search = (args, signal) => executeWorkspaceTool({ name: 'search_files', args, workspaceRoot, signal });
+
+  const match = await search({ query: String.raw`^entry \d+$`, isRegex: true, maxResults: 1 });
+  assert.equal(match.ok, true, match.error);
+  assert.equal(match.truncated, true);
+  assert.deepEqual(match.matches, ['nested/input.txt:1: entry 12']);
+  assert.match((await search({ query: 'x'.repeat(1025), isRegex: true })).error, /1024 character limit/);
+  assert.match((await search({ query: '[', isRegex: true })).error, /Invalid regex/);
+
+  const controller = new AbortController();
+  const pending = search({ query: 'entry' }, controller.signal);
+  controller.abort();
+  assert.equal((await pending).code, 'aborted');
+  assert.equal((await search({ query: 'entry', isRegex: true }, controller.signal)).code, 'aborted');
+
+  t.mock.method(AbortSignal, 'timeout', () => AbortSignal.abort(new DOMException('Deadline reached', 'TimeoutError')));
+  const timedOut = await search({ query: '^entry', isRegex: true });
+  assert.equal(timedOut.ok, false);
+  assert.equal(timedOut.code, 'regex-timeout');
 });
 
 test('Direct-API worker gates disabled setting, executes parallel read-only tools, persists v2 timeline with thinking & diffs, supports continueWorker/sendMessage/deleteSession/clearRecentWorkers/abort', async () => {
@@ -2502,7 +2591,7 @@ test('per-session attribution resolves parentConversationId via explicit, transc
 
     // Inject a legacy unscoped session record into live-status.json
     const livePath = join(dataDir, 'external-workers', 'live-status.json');
-    const liveSnap = JSON.parse(readFileSync(livePath, 'utf8'));
+    const liveSnap = { version: 2, updatedAt: Date.now(), active: [], recent: [] };
     liveSnap.recent.push({
       sessionId: 'ext_legacy_unscoped',
       role: 'Legacy Worker',
@@ -2531,6 +2620,8 @@ test('per-session attribution resolves parentConversationId via explicit, transc
 
     const statusAll = service.getWorkerStatus();
     assert.equal(statusAll.recent.length, 3);
+    assert.equal(service.deleteSession({ sessionId: 'ext_legacy_unscoped' }).deleted, true);
+    assert.equal(service.getWorkerStatus({ sessionId: 'ext_legacy_unscoped' }).found, false);
 
     // continueWorker preserves original parentConversationId even when active-context points elsewhere
     const contA = await service.continueWorker({ sessionId: runA.sessionId, prompt: 'Follow-up for A' });
@@ -3415,6 +3506,30 @@ test('HTTP 529 retries and clears stale partial draft while HTTP 400 fails immed
   assert.equal(res400.ok, false);
   assert.equal(attempt400, 1, 'Permanent HTTP 400 must fail fast with zero retries');
 });
+
+for (const status of [429, 503]) {
+  test(`HTTP ${status} with an excessive Retry-After fails immediately`, async t => {
+    let requests = 0;
+    const { cwd, service } = makeDirectWorkerFixture(t, {
+      fetcher: async () => {
+        requests++;
+        return Response.json({ error: { message: 'Try again tomorrow' } }, {
+          status,
+          headers: { 'Retry-After': '86400' }
+        });
+      }
+    });
+    const result = await service.runWorker({
+      prompt: 'Check rate limit response',
+      cwd,
+      enableProviderWebSearch: false,
+      signal: AbortSignal.timeout(3000)
+    });
+    assert.equal(result.code, 'http-error', result.error);
+    assert.match(result.error, /Try again tomorrow/);
+    assert.equal(requests, 1);
+  });
+}
 
 test('Direct worker actually retries a terminated response with UND_ERR_SOCKET', async t => {
   let calls = 0;

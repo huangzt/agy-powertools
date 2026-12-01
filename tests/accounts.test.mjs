@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import vm from 'node:vm';
 import {
   quotaGroupMeta,
+  resolveModelQuotaGroup,
   accountBucketStatus,
   summarizeAccountQuota,
   formatRelativeTime,
@@ -310,9 +311,9 @@ function createPanelHarness(accountsData, opts = {}, hooks = {}) {
     mT: 'select-menu',
     nT: 'select-item'
   });
-  vm.runInContext(`(() => { ${dashboardCode}\n${helperCode}\nglobalThis.__agyDashboard = { modelIdentity, timestampToMs, resolveWeeklyQuotaWindow, dateRange, summarizeRequests, subscriptionIdentity, distributionModels, summarizeDevices, distributionDevices, projectIdentity, summarizeProjects, distributionProjects }; globalThis.__agyAccounts = { quotaGroupMeta, accountBucketStatus, summarizeAccountQuota, formatRelativeTime, formatResetCountdown, formatCompactCountdown, accountInitials, selectAutoSwitchCandidate }; })();`, context);
+  vm.runInContext(`(() => { ${dashboardCode}\n${helperCode}\nglobalThis.__agyDashboard = { modelIdentity, timestampToMs, resolveWeeklyQuotaWindow, dateRange, summarizeRequests, subscriptionIdentity, distributionModels, summarizeDevices, distributionDevices, projectIdentity, summarizeProjects, distributionProjects }; globalThis.__agyAccounts = { quotaGroupMeta, resolveModelQuotaGroup, accountBucketStatus, summarizeAccountQuota, formatRelativeTime, formatResetCountdown, formatCompactCountdown, accountInitials, selectAutoSwitchCandidate }; })();`, context);
   vm.runInContext(panelsCode, context);
-  const currentOpts = { enabled: true, language: 'zh-CN', overviewRange: 'weeklyQuota', titlebarQuickPanel: true, multiAccount: true, accountSwitcher: true, accountViewMode: 'list', accountQuotaWindow: '5h', autoSwitchAccount: false, proxyEnabled: false, ...opts };
+  const currentOpts = { enabled: true, language: 'zh-CN', overviewRange: 'weeklyQuota', titlebarQuickPanel: true, multiAccount: true, accountSwitcher: true, accountViewMode: 'list', accountQuotaWindow: '5h', autoSwitchAccount: false, autoSwitchQuotaGroup: 'any', proxyEnabled: false, ...opts };
   const panels = context.__agyPanels({
     version: '2.15.0',
     platform: hooks.platform || '',
@@ -5975,4 +5976,444 @@ test('Issue #225: unified Settings typography keeps sub-settings and slider labe
   ui.find(tree, 'agy-settings-cat-accounts').props.onClick();
   tree = ui.renderSettings();
   assert.ok(ui.findAll(tree, n => n.props?.className === 'pt-proxy-field-label').length >= 2);
+});
+
+test('createAccountsStore preserves availableModels across reload for auto-switch capability filtering', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-accounts-models-'));
+  try {
+    const vault = createFakeVault({ 'gemini:antigravity': 'token-A' });
+    const store1 = createAccountsStore(dir, { vault });
+    store1.syncActive({
+      email: 'alpha@example.com',
+      name: 'Alpha',
+      tier: { id: 'g1-pro-tier', name: 'Google AI Pro' },
+      availableModels: ['Gemini 4 Carbon (High)', 'Claude Opus 5.5', 'Gemini 4 Carbon (High)']
+    });
+
+    // Reload from disk via a fresh store instance
+    const store2 = createAccountsStore(dir, { vault });
+    const listed = store2.list();
+    assert.equal(listed.accounts.length, 1);
+    assert.deepEqual(listed.accounts[0].availableModels, ['Gemini 4 Carbon (High)', 'Claude Opus 5.5']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #250: resolveModelQuotaGroup, strict target group matching, and autoSwitchQuotaGroup ranking work across any/active/gemini/claude', async () => {
+  const { rankAutoSwitchCandidates } = await import('../lib/account-helpers.mjs');
+  const now = 1_700_000_000_000;
+
+  // 1. resolveModelQuotaGroup maps Gemini, Claude/GPT/OpenAI/3p, and Argon accurately
+  assert.equal(resolveModelQuotaGroup('Gemini 4 Neon (High)'), 'gemini');
+  assert.equal(resolveModelQuotaGroup('Orchestrator (Gemini 4 Carbon)'), 'gemini');
+  assert.equal(resolveModelQuotaGroup('Orchestrator'), 'gemini');
+  assert.equal(resolveModelQuotaGroup('Claude Opus 5.5'), 'claude');
+  assert.equal(resolveModelQuotaGroup('Orchestrator (Claude Sonnet 4.6)'), 'claude');
+  assert.equal(resolveModelQuotaGroup('GPT-5.4'), 'claude');
+  assert.equal(resolveModelQuotaGroup('OpenAI o3'), 'claude');
+  assert.equal(resolveModelQuotaGroup('3p-5h'), 'claude');
+  assert.equal(resolveModelQuotaGroup('Gemini 4 Argon'), 'argon');
+  assert.equal(resolveModelQuotaGroup('Gemini 4 Argon', [{ displayName: 'Gemini Models' }, { displayName: 'Gemini 4 Argon' }]), 'argon');
+  assert.equal(resolveModelQuotaGroup('Gemini 4 Argon', [{ displayName: 'Gemini Models' }, { displayName: 'Claude and GPT models' }]), 'gemini');
+  assert.equal(resolveModelQuotaGroup(''), '');
+  assert.equal(resolveModelQuotaGroup('Unknown Custom Model'), '');
+
+  const claudeOnlyAcct = {
+    id: 'claude-only', email: 'claude@example.com', disabled: false, hasCredential: true,
+    tier: { id: 'g1-pro-tier', name: 'Google AI Pro' },
+    availableModels: ['Claude Opus 5.5'],
+    groups: [
+      { displayName: 'Claude and GPT models', buckets: [{ bucketId: '3p-5h', window: '5h', remainingFraction: 1, resetTimeMs: null }] }
+    ]
+  };
+  const geminiOnlyAcct = {
+    id: 'gemini-only', email: 'gemini@example.com', disabled: false, hasCredential: true,
+    tier: { id: 'g1-pro-tier', name: 'Google AI Pro' },
+    availableModels: ['Gemini 4 Neon (High)'],
+    groups: [
+      { displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.85, resetTimeMs: now + 3600_000 }] }
+    ]
+  };
+  const geminiDepletedClaudeFull = {
+    id: 'g0-c100', email: 'g0c100@example.com', disabled: false, hasCredential: true,
+    tier: { id: 'g1-pro-tier', name: 'Google AI Pro' },
+    availableModels: ['Gemini 4 Neon (High)', 'Claude Opus 5.5'],
+    groups: [
+      { displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.02, resetTimeMs: now + 3600_000 }] },
+      { displayName: 'Claude and GPT models', buckets: [{ bucketId: '3p-5h', window: '5h', remainingFraction: 0.95, resetTimeMs: now + 3600_000 }] }
+    ]
+  };
+  const geminiFullClaudeDepleted = {
+    id: 'g90-c0', email: 'g90c0@example.com', disabled: false, hasCredential: true,
+    tier: { id: 'g1-pro-tier', name: 'Google AI Pro' },
+    availableModels: ['Gemini 4 Neon (High)', 'Claude Opus 5.5'],
+    groups: [
+      { displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.9, resetTimeMs: now + 3600_000 }] },
+      { displayName: 'Claude and GPT models', buckets: [{ bucketId: '3p-5h', window: '5h', remainingFraction: 0.01, resetTimeMs: now + 3600_000 }] }
+    ]
+  };
+  const unsyncedFresh = {
+    id: 'fresh-unsynced', email: 'fresh@example.com', disabled: false, hasCredential: true,
+    tier: { id: 'g1-pro-tier', name: 'Google AI Pro' },
+    groups: []
+  };
+
+  // 2. Bug fix: explicit depletedGroupKey MUST NOT silently fall back to summary.groups[0] when missing that group
+  const strictGemini = rankAutoSwitchCandidates([claudeOnlyAcct, unsyncedFresh], 'active', 'gemini', now, 0.05);
+  assert.deepEqual(strictGemini.map(r => r.acct.id), ['fresh-unsynced']);
+
+  // 3. autoSwitchQuotaGroup === 'gemini' ranks strictly on Gemini even when activeModel is Claude!
+  const geminiMode = rankAutoSwitchCandidates(
+    [claudeOnlyAcct, geminiOnlyAcct, geminiDepletedClaudeFull, geminiFullClaudeDepleted],
+    'active',
+    'gemini',
+    now,
+    0.05,
+    { activeModel: 'Claude Opus 5.5', autoSwitchQuotaGroup: 'gemini' }
+  );
+  assert.deepEqual(geminiMode.map(r => r.acct.id), ['g90-c0', 'gemini-only']);
+
+  // 4. autoSwitchQuotaGroup === 'claude' ranks strictly on Claude even when activeModel is Gemini!
+  const claudeMode = rankAutoSwitchCandidates(
+    [claudeOnlyAcct, geminiOnlyAcct, geminiDepletedClaudeFull, geminiFullClaudeDepleted],
+    'active',
+    'claude',
+    now,
+    0.05,
+    { activeModel: 'Gemini 4 Neon (High)', autoSwitchQuotaGroup: 'claude' }
+  );
+  assert.deepEqual(claudeMode.map(r => r.acct.id), ['claude-only', 'g0-c100']);
+
+  // 5. autoSwitchQuotaGroup === 'active' derives target group from activeModel and enforces model compatibility
+  const activeClaude = rankAutoSwitchCandidates(
+    [claudeOnlyAcct, geminiOnlyAcct, geminiDepletedClaudeFull, geminiFullClaudeDepleted],
+    'active',
+    '',
+    now,
+    0.05,
+    { activeModel: 'Claude Opus 5.5', autoSwitchQuotaGroup: 'active' }
+  );
+  assert.deepEqual(activeClaude.map(r => r.acct.id), ['claude-only', 'g0-c100']);
+
+  const activeGemini = rankAutoSwitchCandidates(
+    [claudeOnlyAcct, geminiOnlyAcct, geminiDepletedClaudeFull, geminiFullClaudeDepleted],
+    'active',
+    '',
+    now,
+    0.05,
+    { activeModel: 'Gemini 4 Neon (High)', autoSwitchQuotaGroup: 'active' }
+  );
+  assert.deepEqual(activeGemini.map(r => r.acct.id), ['g90-c0', 'gemini-only']);
+
+  // 6. createAccountsStore.pickAutoSwitch threads autoSwitchQuotaGroup through to rankAutoSwitchCandidates
+  const dir = mkdtempSync(join(tmpdir(), 'agy-accounts-qgroup-'));
+  try {
+    const vault = createFakeVault({ 'gemini:antigravity': 'token-A' });
+    const store = createAccountsStore(dir, { now: () => now, vault });
+    store.syncActive({
+      email: 'alpha@example.com',
+      name: 'Alpha',
+      tier: { id: 'g1-pro-tier', name: 'Google AI Pro' },
+      groups: [
+        { displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-5h', window: '5h', remainingFraction: 0, resetTimeMs: now + 3600_000 }] },
+        { displayName: 'Claude and GPT models', buckets: [{ bucketId: '3p-5h', window: '5h', remainingFraction: 0.9, resetTimeMs: now + 3600_000 }] }
+      ]
+    });
+    vault.slots.set('gemini:antigravity', 'token-B');
+    store.syncActive({
+      email: 'beta@example.com',
+      name: 'Beta',
+      tier: { id: 'g1-pro-tier', name: 'Google AI Pro' },
+      availableModels: ['Gemini 4 Neon (High)'],
+      groups: [
+        { displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.9, resetTimeMs: now + 3600_000 }] }
+      ]
+    });
+    vault.slots.set('gemini:antigravity', 'token-A');
+    store.syncActive({
+      email: 'alpha@example.com',
+      name: 'Alpha',
+      tier: { id: 'g1-pro-tier', name: 'Google AI Pro' },
+      groups: [
+        { displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-5h', window: '5h', remainingFraction: 0, resetTimeMs: now + 3600_000 }] },
+        { displayName: 'Claude and GPT models', buckets: [{ bucketId: '3p-5h', window: '5h', remainingFraction: 0.9, resetTimeMs: now + 3600_000 }] }
+      ]
+    });
+    const pickedGemini = store.pickAutoSwitch('gemini', { activeModel: 'Claude Opus 5.5', autoSwitchQuotaGroup: 'gemini' });
+    assert.equal(pickedGemini.candidate?.email, 'beta@example.com');
+    const pickedClaude = store.pickAutoSwitch('claude', { activeModel: 'Gemini 4 Neon (High)', autoSwitchQuotaGroup: 'claude' });
+    assert.equal(pickedClaude.candidate, null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #250: Settings renders autoSwitchQuotaGroup sub-row conditionally under autoSwitchAccount, indexes search keywords, and Quotas toolbar tooltip reflects non-default filter', () => {
+  const changes = [];
+  const accountsData = {
+    activeId: 'acct-a',
+    vaultSupported: true,
+    accounts: [
+      { id: 'acct-a', email: 'alpha@example.com', name: 'Alpha', hasCredential: true, disabled: false, groups: [] }
+    ]
+  };
+  const ui = createPanelHarness(accountsData, { enabled: true, language: 'zh-CN', multiAccount: true, autoSwitchAccount: false, autoSwitchQuotaGroup: 'any' }, {
+    onChange: patch => changes.push({ ...patch })
+  });
+
+  // 1. Navigate to Accounts tab in Settings: sub-row hidden when autoSwitchAccount is false
+  let tree = ui.renderSettings();
+  ui.find(tree, 'agy-settings-cat-accounts').props.onClick();
+  tree = ui.renderSettings();
+  const toggleSwitch = ui.find(tree, 'agy-setting-autoSwitchAccount');
+  assert.ok(toggleSwitch);
+  assert.equal(ui.find(tree, 'agy-setting-row-autoSwitchQuotaGroup'), null);
+
+  // 2. Enable autoSwitchAccount -> sub-row renders with pt-bubble-panel, pt-bubble-title, and 4-option Select
+  toggleSwitch.props.onCheckedChange(true);
+  assert.deepEqual(changes.at(-1), { autoSwitchAccount: true });
+  tree = ui.renderSettings();
+  const drawer = ui.find(tree, 'agy-setting-row-autoSwitchQuotaGroup');
+  const selectEl = ui.find(tree, 'agy-setting-autoSwitchQuotaGroup');
+  assert.ok(drawer && selectEl);
+  assert.equal(drawer.props.className, 'pt-bubble-panel');
+  assert.equal(ui.findAll(drawer, n => n.props?.className === 'pt-bubble-title').length, 1);
+  const drawerText = ui.collectText(drawer);
+  assert.ok(drawerText.includes('触发额度分组'));
+  assert.ok(drawerText.includes('控制哪组 5 小时或周额度耗尽时触发自动切号'));
+  assert.ok(ui.find(tree, 'agy-setting-autoSwitchQuotaGroup-any'));
+  assert.ok(ui.find(tree, 'agy-setting-autoSwitchQuotaGroup-active'));
+  assert.ok(ui.find(tree, 'agy-setting-autoSwitchQuotaGroup-gemini'));
+  assert.ok(ui.find(tree, 'agy-setting-autoSwitchQuotaGroup-claude'));
+  assert.equal(/[\u00b7\u2022\u2027\u30fb]/.test(drawerText), false);
+
+  // Changing dropdown updates autoSwitchQuotaGroup
+  ui.find(tree, 'agy-setting-autoSwitchQuotaGroup-gemini').props.onClick();
+  assert.deepEqual(changes.at(-1), { autoSwitchQuotaGroup: 'gemini' });
+
+  // 3. Quotas toolbar tooltip omits group suffix on default 'any' and shows localized suffix on non-default
+  let quotasTree = ui.renderQuotas();
+  const autoCtrl = ui.find(quotasTree, 'agy-autoswitch-control');
+  assert.ok(autoCtrl);
+  assert.ok(autoCtrl.props['data-pt-tip'].includes('触发额度分组: 仅 Gemini 额度'));
+  assert.equal(/[\u00b7\u2022\u2027\u30fb]/.test(autoCtrl.props['data-pt-tip']), false);
+
+  const defaultQuotasUi = createPanelHarness(accountsData, { enabled: true, language: 'zh-CN', multiAccount: true, autoSwitchAccount: true, autoSwitchQuotaGroup: 'any' });
+  const defaultCtrl = defaultQuotasUi.find(defaultQuotasUi.renderQuotas(), 'agy-autoswitch-control');
+  assert.ok(defaultCtrl);
+  assert.equal(defaultCtrl.props['data-pt-tip'].includes('触发额度分组'), false);
+
+  // 4. English Settings + cross-category search discovery + English Quotas tooltip
+  const enUi = createPanelHarness(accountsData, { enabled: true, language: 'en', multiAccount: true, autoSwitchAccount: true, autoSwitchQuotaGroup: 'active' });
+  let enTree = enUi.renderSettings();
+  enUi.find(enTree, 'agy-settings-search').props.onChange({ target: { value: 'Trigger quota group' } });
+  enTree = enUi.renderSettings();
+  const enDrawer = enUi.find(enTree, 'agy-setting-row-autoSwitchQuotaGroup');
+  assert.ok(enDrawer);
+  const enDrawerText = enUi.collectText(enDrawer);
+  assert.ok(enDrawerText.includes('Trigger quota group'));
+  assert.ok(enDrawerText.includes('Follow active model group'));
+  assert.equal(/[\u4e00-\u9fff]/.test(enDrawerText), false);
+  assert.equal(/[\u00b7\u2022\u2027\u30fb]/.test(enDrawerText), false);
+
+  const enCtrl = enUi.find(enUi.renderQuotas(), 'agy-autoswitch-control');
+  assert.ok(enCtrl.props['data-pt-tip'].includes('Trigger quota group: Follow active model group'));
+  assert.equal(/[\u4e00-\u9fff\u00b7\u2022\u2027\u30fb]/.test(enCtrl.props['data-pt-tip']), false);
+});
+
+test('PR #255: ExternalSubagentsSection preserves saved Codex effort, warns on unconfigured Codex model for non-degraded catalogs, and suppresses false positives on config-toml fallback', async () => {
+  const buildSettingsHarness = ({ language = 'zh-CN', workerTarget, savedEffort, codexCatalog }) => {
+    const runEffects = [];
+    const ui = createPanelHarness(
+      null,
+      {
+        enabled: true,
+        language,
+        externalSubagents: true,
+        externalWorkerTarget: workerTarget,
+        externalCodexEffort: savedEffort,
+        externalPermission: 'read-only'
+      },
+      {
+        useEffect: fn => runEffects.push(fn),
+        externalWorkers: () => ({ codex: codexCatalog, active: [], recent: [] }),
+        listExternalWorkers: async () => ({ ok: true, enabled: true, codex: codexCatalog, providers: [], activeWorkers: [], recentWorkers: [] }),
+        betaProviders: () => [],
+        betaProvidersList: async () => ({ ok: true, providers: [] })
+      }
+    );
+    let tree = ui.renderSettings();
+    ui.find(tree, 'agy-settings-cat-beta').props.onClick();
+    tree = ui.renderSettings();
+    for (const fn of runEffects.splice(0)) fn();
+    return { ui };
+  };
+
+  // 1. Non-degraded catalog ('app-server' & 'models-cache'): missing Codex model shows warning AND keeps saved effort visible
+  for (const catalogSource of ['app-server', 'models-cache']) {
+    const { ui } = buildSettingsHarness({
+      language: 'zh-CN',
+      workerTarget: 'codex::legacy-removed-model',
+      savedEffort: 'xhigh',
+      codexCatalog: {
+        available: true,
+        source: 'codex-cli',
+        catalogSource,
+        defaultModel: 'gpt-5.4',
+        defaultEffort: 'high',
+        models: [
+          { model: 'gpt-5.4', defaultReasoningEffort: 'high', supportedReasoningEfforts: [{ reasoningEffort: 'medium', description: '' }, { reasoningEffort: 'high', description: '' }] }
+        ]
+      }
+    });
+    await new Promise(r => setImmediate(r));
+    const tree = ui.renderSettings();
+    const drawer = ui.find(tree, 'agy-setting-row-externalSubagentsOptions');
+    assert.ok(drawer, `${catalogSource}: drawer must render`);
+
+    const targetRow = ui.find(drawer, 'agy-setting-row-externalWorkerTarget');
+    const warning = ui.find(targetRow, 'agy-setting-externalWorkerTarget-warning');
+    assert.ok(warning, `${catalogSource}: unconfigured Codex model warning must render`);
+    const warningText = ui.collectText(warning);
+    assert.equal(warningText, '当前所选模型不在本机 Codex 已配置模型列表中，请重新选择或刷新目录。');
+    assert.equal(/[\u00b7\u2022\u2027\u30fb]/.test(warningText), false);
+
+    const effortRow = ui.find(drawer, 'agy-setting-row-externalCodexEffort');
+    assert.ok(effortRow, `${catalogSource}: saved Codex effort row must stay visible`);
+    assert.equal(ui.collectText(ui.find(effortRow, 'agy-setting-externalCodexEffort')).trim(), 'xhigh');
+    assert.ok(ui.find(effortRow, 'agy-setting-externalCodexEffort-xhigh')?.props.selected);
+    assert.ok(ui.find(effortRow, 'agy-setting-externalCodexEffort-high'));
+    assert.equal(/[\u00b7\u2022\u2027\u30fb]/.test(ui.collectText(drawer)), false);
+  }
+
+  // 1b. Deduplicates fallbackCodexEfforts when savedEffort === codexInfo.defaultEffort, and verifies English copy
+  {
+    const { ui } = buildSettingsHarness({
+      language: 'en',
+      workerTarget: 'codex::legacy-removed-model',
+      savedEffort: 'high',
+      codexCatalog: {
+        available: true,
+        source: 'codex-desktop',
+        catalogSource: 'app-server',
+        defaultModel: 'gpt-5.4',
+        defaultEffort: 'high',
+        models: [{ model: 'gpt-5.4', defaultReasoningEffort: 'high', supportedReasoningEfforts: [{ reasoningEffort: 'high', description: '' }] }]
+      }
+    });
+    await new Promise(r => setImmediate(r));
+    const drawer = ui.find(ui.renderSettings(), 'agy-setting-row-externalSubagentsOptions');
+    const warning = ui.find(drawer, 'agy-setting-externalWorkerTarget-warning');
+    assert.ok(warning);
+    assert.equal(ui.collectText(warning), 'Selected model is not in local configured Codex models; re-select or refresh catalog.');
+    const effortRow = ui.find(drawer, 'agy-setting-row-externalCodexEffort');
+    assert.ok(effortRow);
+    const highOpts = ui.findAll(effortRow, n => n.props?.['data-testid'] === 'agy-setting-externalCodexEffort-high');
+    assert.equal(highOpts.length, 1, 'fallbackCodexEfforts must deduplicate identical savedEffort and defaultEffort');
+    assert.equal(/[\u4e00-\u9fff\u00b7\u2022\u2027\u30fb]/.test(ui.collectText(drawer)), false);
+  }
+
+  // 2. Degraded 1-model fallback (catalogSource === 'config-toml'): NO false-positive warning, saved effort STILL preserved
+  {
+    const { ui } = buildSettingsHarness({
+      language: 'zh-CN',
+      workerTarget: 'codex::secondary-valid-model',
+      savedEffort: 'xhigh',
+      codexCatalog: {
+        available: true,
+        source: 'codex-cli',
+        catalogSource: 'config-toml',
+        defaultModel: 'gpt-5.4',
+        defaultEffort: 'medium',
+        models: [{ model: 'gpt-5.4', defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{ reasoningEffort: 'medium', description: '' }] }]
+      }
+    });
+    await new Promise(r => setImmediate(r));
+    const drawer = ui.find(ui.renderSettings(), 'agy-setting-row-externalSubagentsOptions');
+    assert.ok(drawer);
+    assert.equal(ui.find(drawer, 'agy-setting-externalWorkerTarget-warning'), null, 'config-toml fallback must NOT show false-positive unconfigured warning');
+    const effortRow = ui.find(drawer, 'agy-setting-row-externalCodexEffort');
+    assert.ok(effortRow, 'Saved Codex effort must remain visible even under config-toml fallback');
+    assert.equal(ui.collectText(ui.find(effortRow, 'agy-setting-externalCodexEffort')).trim(), 'xhigh');
+    assert.ok(ui.find(effortRow, 'agy-setting-externalCodexEffort-xhigh')?.props.selected);
+    assert.ok(ui.find(effortRow, 'agy-setting-externalCodexEffort-medium'));
+  }
+
+  // 3. codex::default never triggers unconfigured warning even if defaultModel is absent from catalog
+  {
+    const { ui } = buildSettingsHarness({
+      language: 'zh-CN',
+      workerTarget: 'codex::default',
+      savedEffort: 'xhigh',
+      codexCatalog: {
+        available: true,
+        source: 'codex-cli',
+        catalogSource: 'app-server',
+        defaultModel: 'custom-unlisted',
+        defaultEffort: 'high',
+        models: [{ model: 'gpt-5.4', defaultReasoningEffort: 'high', supportedReasoningEfforts: [{ reasoningEffort: 'high', description: '' }] }]
+      }
+    });
+    await new Promise(r => setImmediate(r));
+    const drawer = ui.find(ui.renderSettings(), 'agy-setting-row-externalSubagentsOptions');
+    assert.equal(ui.find(drawer, 'agy-setting-externalWorkerTarget-warning'), null, 'codex::default must never trigger unconfigured model warning');
+    const effortRow = ui.find(drawer, 'agy-setting-row-externalCodexEffort');
+    assert.ok(effortRow, 'codex::default retains saved Codex effort via fallbackCodexEfforts');
+    assert.equal(ui.collectText(ui.find(effortRow, 'agy-setting-externalCodexEffort')).trim(), 'xhigh');
+  }
+});
+
+test('PR #255: SubagentWorkspaceView merges live selectedSummary.phase while running and preserves selectedDetail phase otherwise', async () => {
+  let liveStatus = {
+    active: [{ sessionId: 'sub_phase_1', role: 'Live Worker', status: 'running', phase: 'tool', parentConversationId: 'conv-1' }],
+    recent: [],
+    totalActiveCount: 1,
+    totalRecentCount: 0
+  };
+  const detailRecord = {
+    sessionId: 'sub_phase_1',
+    parentConversationId: 'conv-1',
+    role: 'Live Worker',
+    status: 'running',
+    phase: 'starting',
+    turns: [{ prompt: 'Check live phase merge', steps: [] }]
+  };
+
+  const ui = createPanelHarness(null, { enabled: true, language: 'zh-CN', externalSubagents: true }, {
+    externalWorkers: () => liveStatus,
+    externalWorkerDetail: id => (id === 'sub_phase_1' ? detailRecord : null),
+    getExternalWorkerStatus: async () => ({ ok: true, ...liveStatus }),
+    getExternalWorkerDetail: async id => ({ ok: true, session: id === 'sub_phase_1' ? detailRecord : null })
+  });
+
+  // 1. Live summary phase ('tool') immediately overrides stale detail phase ('starting') while running
+  let wsTree = ui.renderSubagentWorkspace({ initialSessionId: 'sub_phase_1' });
+  assert.equal(ui.collectText(ui.find(wsTree, 'agy-subws-live-status')).trim(), '正在执行工具…');
+
+  // 2. Live summary phase updates to 'thinking' without detail cache refresh
+  liveStatus = {
+    ...liveStatus,
+    active: [{ sessionId: 'sub_phase_1', role: 'Live Worker', status: 'running', phase: 'thinking', parentConversationId: 'conv-1' }]
+  };
+  wsTree = ui.renderSubagentWorkspace({ initialSessionId: 'sub_phase_1' });
+  assert.equal(ui.collectText(ui.find(wsTree, 'agy-subws-live-status')).trim(), '正在思考…');
+
+  // 3. When running summary omits own 'phase' property, detail's phase ('starting') is preserved
+  liveStatus = {
+    ...liveStatus,
+    active: [{ sessionId: 'sub_phase_1', role: 'Live Worker', status: 'running', parentConversationId: 'conv-1' }]
+  };
+  wsTree = ui.renderSubagentWorkspace({ initialSessionId: 'sub_phase_1' });
+  assert.equal(ui.collectText(ui.find(wsTree, 'agy-subws-live-status')).trim(), '正在启动…');
+
+  // 4. Once completed, summary phase is ignored and live status banner hides
+  liveStatus = {
+    active: [],
+    recent: [{ sessionId: 'sub_phase_1', role: 'Live Worker', status: 'completed', phase: 'tool', parentConversationId: 'conv-1' }],
+    totalActiveCount: 0,
+    totalRecentCount: 1
+  };
+  wsTree = ui.renderSubagentWorkspace({ initialSessionId: 'sub_phase_1' });
+  assert.equal(ui.find(wsTree, 'agy-subws-live-status'), null);
 });

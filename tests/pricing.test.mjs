@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createExchangeRateStore, CURRENCIES, CURRENCY_META, DEFAULT_CNY_RATE, DEFAULT_FX_RATES, formatCurrency, FX_CURRENCIES, isValidFxRate, parseExchangeRate, parseExchangeRates } from '../lib/pricing.mjs';
+import {
+  createExchangeRateStore, CURRENCIES, CURRENCY_META, DEFAULT_CNY_RATE, DEFAULT_FX_RATES,
+  estimateCost, formatCurrency, FX_CURRENCIES, isValidFxRate, parseExchangeRate,
+  parseExchangeRates, parseOfficialPricing
+} from '../lib/pricing.mjs';
 import { nativeSource, startNativeIntegration } from '../lib/native-host.mjs';
 import { createSettingsStore } from '../lib/settings.mjs';
 
@@ -298,7 +302,7 @@ test('nativeSource injects __agyFxRate and startNativeIntegration refreshes and 
             if (method === 'Runtime.evaluate') {
               const expr = String(params.expression || '');
               evaluatedExprs.push(expr);
-              if (expr.includes('navigator.userAgent')) return { result: { value: { ua: 'Antigravity/2.35.2', sshKind: '', sshHost: '', title: target.title } } };
+              if (expr.includes('navigator.userAgent')) return { result: { value: { ua: 'Antigravity/2.35.2', isHub: true, sshKind: '', sshHost: '', title: target.title } } };
               if (expr.includes('globalThis.__agyPowertoolsReceive')) {
                 const match = expr.match(/globalThis\.__agyPowertoolsReceive\?\.\((\d+),([\s\S]+)\)$/);
                 if (match) replies.push({ id: Number(match[1]), payload: JSON.parse(match[2]) });
@@ -349,4 +353,33 @@ test('nativeSource injects __agyFxRate and startNativeIntegration refreshes and 
     globalThis.fetch = originalFetch;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('estimateCost prefers longest model prefix, guards non-finite tokens, and parseOfficialPricing ignores invalid future dates', () => {
+  const rates = [
+    { model: 'gemini-2.5-flash', input: 0.3, cache: 0.03, output: 2.5 },
+    { model: 'gemini-2.5-flash-lite', input: 0.1, cache: 0.01, output: 0.4 }
+  ];
+  const liteCost = estimateCost(
+    { model: 'gemini-2.5-flash-lite-preview-06-17', inputTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 1_000_000 },
+    rates
+  );
+  assert.ok(Math.abs(liteCost - 0.5) < 1e-10, `expected flash-lite rate (0.5), got ${liteCost}`);
+
+  const safeCost = estimateCost(
+    { model: 'gemini-2.5-flash', inputTokens: Number.NaN, cacheReadTokens: undefined, outputTokens: 1_000_000 },
+    rates
+  );
+  assert.equal(safeCost, 2.5);
+
+  const md = [
+    '## Gemini Test',
+    'id="gemini-2.5-flash"',
+    'tab title="Standard"',
+    '* Input price\n$0.30 / $0.50 starting Notamonth 99, 2026\n---',
+    '* Output price\n$2.50 / $3.00\n---',
+    '* Context caching price\n$0.03 / $0.05\n---',
+    '{% /tab %}'
+  ].join('\n');
+  assert.doesNotThrow(() => parseOfficialPricing(md));
 });

@@ -229,6 +229,32 @@ Mọi thiết lập áp dụng trực tiếp trong **Powertools -> Cài đặt**
 <a id="lich-su-phien-ban"></a>
 ## Lịch sử phiên bản
 
+### v2.19.7
+
+**Tính năng mới**
+- `accounts` Bổ sung tùy chọn "Nhóm hạn mức kích hoạt" (`autoSwitchQuotaGroup`: `any` / `active` / `gemini` / `claude`, mặc định `any`) trong Cài đặt -> Tài khoản -> Tự động chuyển trên đầy đủ 13 ngôn ngữ giao diện để kiểm soát nhóm hạn mức nào kích hoạt kiểm tra trước 5%, tự động chuyển khi cạn và xếp hạng tài khoản ứng viên (#250, cảm ơn @Ceasers)
+
+**Sửa lỗi và độ tin cậy**
+- `quota` Sửa lỗi cộng dồn hai lần ở `segDelta` khi `remainingFraction` bật tăng nhẹ hoặc dao động ngắn bằng phép rút gọn chuỗi liên tiếp kết hợp điểm kiểm tra giảm đơn điệu và siết chặt cắt biên `cycleStartMs` (#253, cảm ơn @fanchengliu)
+- `sidebar` Tiếp tục hiển thị các tác vụ câu hỏi phụ `/btw` đang chạy nền trong Nhóm hội thoại đang chạy ở thanh bên sau khi chuyển hội thoại (thăm dò tiết lưu 4 giây và hết hạn sau 60 giây) (#252, cảm ơn @Ceasers), đồng thời giới hạn kiểm tra lượt đang chạy của Beta AI trong hội thoại hiện tại để tác vụ nền không còn khóa các đoạn chat nhàn rỗi hoặc mới tạo (PR #257, cảm ơn @nyt999sq)
+- `ui` Thêm rãnh nền khép kín tinh tế tự thích ứng giao diện phía sau vòng hào quang hạn mức còn một phần hoặc đã cạn trên ô nhập để dễ quan sát tiến độ còn lại, và giảm tốc tia hoạt động xuống ~20fps khi cửa sổ mất tiêu điểm nhưng vẫn hiển thị thay vì đóng băng giữa chừng, đồng thời vẫn tạm dừng hoàn toàn khi bị ẩn (#254, cảm ơn @axunhiro-source)
+- `windows` Khởi chạy Antigravity với `windowsHide: false` từ các lối tắt chạy trực tiếp trên Windows để cửa sổ chính hiển thị ngay lập tức (#256, cảm ơn @sfgawrgarf)
+- `subagent` Bổ sung cơ chế dự phòng danh mục Codex gồm `models_cache.json` (giới hạn 4 MiB) và `[desktop] enabled-reasoning-efforts` cùng TTL bộ nhớ đệm `config.toml` suy giảm 15 giây, bảo toàn mức suy luận Codex đã lưu kèm cảnh báo model chưa cấu hình ở trạng thái không suy giảm (13 ngôn ngữ) và đồng bộ trực tiếp `phase` trong `SubagentWorkspaceView` (PR #255, cảm ơn @nyt999sq)
+
+### v2.19.6
+
+**Tính năng mới**
+- `overview` Bổ sung cột "TTFT TB" (`Avg TTFT`) ngay sau cột "Chi phí" trong bảng Thống kê model của Tổng quan trên đầy đủ 13 ngôn ngữ giao diện, tự động loại trừ các mẫu xả đuôi bộ đệm (`isBufferedTailFlush`) khi đã có mẫu truyền trực tiếp thực sự (PR #234, cảm ơn @qimengdunjia; cơ chế lọc xả đuôi bộ đệm lấy cảm hứng từ PR #239, cảm ơn @Hi-Jiajun)
+- `sync` Bổ sung công tắc mặc định tắt "Nhóm hạn mức dùng chung (Nhóm gia đình)" trong mục Đồng bộ mức sử dụng đa thiết bị cho các thiết bị đồng bộ dùng chung một hạn mức gia đình trên nhiều tài khoản khác nhau, đồng thời sửa lỗi lọc hạn mức tuần cho "Tất cả tài khoản" và khôi phục `remoteGapLocked` khi đồng bộ trễ (#237, cảm ơn @Fang-Zang)
+
+**Sửa lỗi và độ tin cậy**
+- `subagent` Sửa lỗi treo khóa chết hơn 150 giây khi đóng MCP stdio, treo đường ống stdio của tiến trình cháu Shell/Codex, thời gian ngủ `Retry-After` không giới hạn, dự phòng `max_completion_tokens` và cắt cụt ranh giới UTF-8 khi nén ngữ cảnh cùng điều kiện tranh chấp đa tiến trình trên `live-status.json` (#244, cảm ơn @GavinYeow123); nâng mặc định bộ giám sát không hoạt động của Codex lên 15 phút kèm nhịp tim theo tăng trưởng tệp rollout và tùy chọn cấu hình `idleTimeoutMs` (#247, cảm ơn @SmileYangzy)
+- `backend` Giải quyết 7 trường hợp biên cốt lõi ở backend: lưu giữ `availableModels` khi tải lại tài khoản, xuất `workspace` trong `parseSessionData`, leo thang `SIGKILL` cho Codex `app-server`, xử lý khối mã Markdown dùng CRLF trong trình dịch, lệch khóa bộ nhớ đệm âm cho ghi chú phát hành bản địa hóa, bảo vệ ghi thiết lập Sidecar và định giá model theo tiền tố dài nhất kèm kiểm tra số hữu hạn/ngày hợp lệ (PR #241, cảm ơn @GavinYeow123)
+- `ui` Sửa rò rỉ RAF 60fps khi di chuột vào `ProgressOrb` đã hoàn tất, bão `MutationObserver` 2Hz và dự phòng khi mất ngữ cảnh WebGL trong `ComposerWorkingBeam`, thăm dò cảnh báo 4Hz khi cửa sổ ẩn và lỗi kẹt trạng thái kéo đổi kích thước thanh bên (PR #242, cảm ơn @GavinYeow123); ngăn `WebContentsView` của trình duyệt tích hợp Antigravity che khuất ngăn tác nhân phụ đang neo (#248, cảm ơn @SmileYangzy)
+- `windows` Dự phòng dùng `%APPDATA%\Antigravity\bin\agy-node.cmd` đi kèm cho lối tắt khởi chạy trực tiếp trên Windows (PR #240, cảm ơn @statertly-pixel) và tách tiến trình khởi động lại Windows khỏi `cmd.exe` để `conhost.exe` đóng gọn thay vì tồn đọng (#238, cảm ơn @sfgawrgarf)
+- `security` Bảo toàn các thuộc tính i18n được cập nhật động, ngăn nâng cấp tự động cho phép từ `once -> session`, đồng thời gia cố ẩn thông tin xác thực trong URL proxy, IPv6 `CONNECT` và RFC 1928 SOCKS5 (PR #243, cảm ơn @GavinYeow123); yêu cầu thăm dò CDP hub tường minh trước khi gắn kết RPC, bảo vệ các RPC `file.*` trên cửa sổ từ xa hoặc chưa thăm dò, loại bỏ `x-api-key`/`x-goog-api-key` khi chuyển hướng trực tiếp khác nguồn, và siết chặt dọn dẹp trình khởi chạy macOS cùng kiểm tra `.cmd`/ADS trên Windows (#246, cảm ơn @GavinYeow123)
+- `perf` Nâng cấp tìm kiếm bản ghi hội thoại lên I/O bất đồng bộ có ngân sách với bộ lọc trước truy vấn thoát JSON và khôi phục chính xác lượt cuối cùng/tiêu đề; nâng bộ nhớ đệm phân tích DB lên LRU 128 mục kèm bộ nhớ đệm theo dấu tệp cho `subagents.stats`, giới hạn bộ nhớ đệm `usage-sync` kèm dọn ảnh chụp SSH mồ côi, và áp đặt giới hạn tệp 10 MiB cùng thời gian chờ biểu thức chính quy cô lập trong Worker cho công cụ không gian làm việc (#245, cảm ơn @GavinYeow123)
+
 ### v2.19.5
 
 **Tính năng mới**

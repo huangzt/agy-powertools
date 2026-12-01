@@ -274,6 +274,32 @@ sh ./install.sh
 
 ## 更新日志
 
+### v2.19.7
+
+**新功能**
+- `accounts` 在「设置 -> 账号 -> 自动切号」下新增「触发额度分组」（`autoSwitchQuotaGroup`，支持 `any` / `active` / `gemini` / `claude`，默认 `any`），用于控制哪组额度触发 5% 预检、耗尽自动切号与候选账号排序，覆盖全部 13 种界面语言（#250，感谢 @Ceasers）
+
+**问题修复与可靠性**
+- `quota` 修复 `remainingFraction` 短暂反弹或抖动导致的 `segDelta` 重复计费问题，改用连续下行区间的望远镜差值与单调下行检查点，并加固 `cycleStartMs` 边界裁剪（#253，感谢 @fanchengliu）
+- `sidebar` 切换会话后仍在侧栏「进行中」分组中持续追踪后台运行的 `/btw` 侧边对话任务（4 秒节流探测、60 秒过期）（#252，感谢 @Ceasers）；将 Beta AI 运行中轮次检测限定在当前会话，避免后台任务阻塞空闲或新建会话（PR #257，感谢 @nyt999sq）
+- `ui` 为未满或已耗尽的输入框额度光环补充低干扰主题自适应闭合底轨，使剩余额度进度更易辨识；窗口失焦但仍可见时将输入框流光降频至约 20fps 而非中途定格，窗口隐藏时保持完全暂停（#254，感谢 @axunhiro-source）
+- `windows` Windows 直接启动快捷方式以 `windowsHide: false` 启动 Antigravity，避免主窗口被隐藏而立即显示（#256，感谢 @sfgawrgarf）
+- `subagent` 为 Codex 模型目录补充 `models_cache.json`（4 MiB 上限）与 `[desktop] enabled-reasoning-efforts` 回退及 15 秒降级 `config.toml` 缓存 TTL，保留已保存的 Codex 思考深度并在所选模型未配置时给出非降级提示（覆盖全部 13 种语言），同时在 `SubagentWorkspaceView` 中实时同步 `phase`（PR #255，感谢 @nyt999sq）
+
+### v2.19.6
+
+**新功能**
+- `overview` 概览「模型统计」表在「费用」列右侧新增「平均首字」（`Avg TTFT`）列并覆盖全部 13 种界面语言，存在真实流式样本时自动排除尾包缓冲刷新样本（`isBufferedTailFlush`）（PR #234，感谢 @qimengdunjia；尾包过滤思路参考 PR #239，感谢 @Hi-Jiajun）
+- `sync` 多设备用量同步新增默认关闭的「共享同一额度池（家庭组）」开关，供不同账号共享同一家庭组额度的已同步设备合并计算，同时修复「全部账号」周额度筛选与延迟同步下的 `remoteGapLocked` 恢复问题（#237，感谢 @Fang-Zang）
+
+**问题修复与可靠性**
+- `subagent` 修复 MCP stdio 退出时 150s+ 死锁、Shell/Codex 孙进程 stdio 管道挂起、未封顶 `Retry-After` 休眠、上下文压缩 `max_completion_tokens` 回退与 UTF-8 边界截断以及 `live-status.json` 跨进程竞态问题（#244，感谢 @GavinYeow123）；将 Codex 空闲看门狗默认超时提升至 15 分钟，增加 rollout 文件增长心跳并支持配置 `idleTimeoutMs`（#247，感谢 @SmileYangzy）
+- `backend` 解决 7 项核心后端边界问题：重载账号时持久化 `availableModels`、`parseSessionData` 导出 `workspace`、Codex `app-server` 升级 `SIGKILL` 强制终止、翻译器处理 CRLF Markdown 代码块围栏、本地化更新说明未命中缓存键不匹配、Sidecar 设置写入保护，以及最长前缀模型定价匹配与有限数值/日期校验（PR #241，感谢 @GavinYeow123）
+- `ui` 修复 `ProgressOrb` 完成后悬停导致的 60fps RAF 泄漏、`ComposerWorkingBeam` 2Hz `MutationObserver` 风暴与 WebGL 上下文丢失回退、隐藏窗口 4Hz 告警轮询及侧栏拖拽调宽状态卡死问题（PR #242，感谢 @GavinYeow123）；防止 Antigravity 内置浏览器 `WebContentsView` 遮挡停靠的子智能体面板（#248，感谢 @SmileYangzy）
+- `windows` Windows 桌面直启快捷方式回退使用内置 `%APPDATA%\Antigravity\bin\agy-node.cmd`（PR #240，感谢 @statertly-pixel），并将 Windows 重启工作进程从 `cmd.exe` 分离，使 `conhost.exe` 正常关闭而不再残留（#238，感谢 @sfgawrgarf）
+- `security` 保留动态更新的 i18n 属性、防止自动允许权限从 `once -> session` 越权升级，并加固代理 URL 凭据脱敏、IPv6 `CONNECT` 与 RFC 1928 SOCKS5 解析（PR #243，感谢 @GavinYeow123）；要求绑定 RPC 前先完成显式 CDP Hub 探测、拦截远端/未探测窗口上的 `file.*` RPC、直连跨源重定向时剥离 `x-api-key`/`x-goog-api-key`，并收紧 macOS 启动器清理与 Windows `.cmd`/ADS 检查（#246，感谢 @GavinYeow123）
+- `perf` 对话记录搜索升级为有预算的异步 I/O，支持 JSON 转义查询预筛与精准尾部轮次/标题恢复；DB 解析缓存提升至 128 项 LRU 并为 `subagents.stats` 增加文件指纹缓存；限制 `usage-sync` 缓存上限并清理孤立 SSH 快照；工作区工具强制 10 MiB 文件上限与 Worker 隔离正则超时保护（#245，感谢 @GavinYeow123）
+
 ### v2.19.5
 
 **新功能**

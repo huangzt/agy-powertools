@@ -215,6 +215,32 @@ Her ayar **Powertools -> Ayarlar** altında canlı olarak uygulanır ve otomatik
 <a id="surum-notlari"></a>
 ## Sürüm Notları
 
+### v2.19.7
+
+**Yeni Özellikler**
+- `accounts` Ayarlar -> Hesaplar -> Otomatik geçiş altına 13 arayüz dilinin tamamında yerelleştirilmiş "Tetikleyici kota grubu" (`autoSwitchQuotaGroup`: `any` / `active` / `gemini` / `claude`, varsayılan `any`) seçeneği eklendi; hangi kota grubunun %5 ön kontrollerini, tükenme anında otomatik geçişi ve aday sıralamasını tetikleyeceğini belirler (#250, teşekkürler @Ceasers)
+
+**Hata Düzeltmeleri ve Güvenilirlik**
+- `quota` Kısa süreli `remainingFraction` sıçraması veya dalgalanmasında `segDelta` çift sayımı, tekdüze azalan kontrol noktalarıyla bitişik aralık teleskoplaması ve güçlendirilmiş `cycleStartMs` kırpması kullanılarak düzeltildi (#253, teşekkürler @fanchengliu)
+- `sidebar` Sohbet değiştirildikten sonra arka planda çalışan `/btw` yan soru görevleri Kenar çubuğu çalışan sohbetler grubunda görünür tutulur (4 sn kısıtlamalı yoklama ve 60 sn süre aşımı) (#252, teşekkürler @Ceasers); Beta AI aktif tur kontrolleri mevcut sohbetle sınırlandırılarak arka plan görevlerinin boşta veya yeni sohbetleri kilitlemesi önlendi (PR #257, teşekkürler @nyt999sq)
+- `ui` Kalan kota ilerlemesinin net okunması için kısmi veya boş giriş alanı kota halkalarının arkasına temaya uyumlu sade bir kapalı arka plan izi eklendi; pencere odaksız ancak görünür durumdayken çalışma ışını yarıda donmak yerine ~20fps değerine kısıtlanır, gizlendiğinde ise tamamen duraklatılır (#254, teşekkürler @axunhiro-source)
+- `windows` Ana pencerenin hemen görünmesi için Windows doğrudan başlatma kısayolları Antigravity uygulamasını `windowsHide: false` ile başlatır (#256, teşekkürler @sfgawrgarf)
+- `subagent` Codex kataloğu için `models_cache.json` (4 MiB sınırı) ve `[desktop] enabled-reasoning-efforts` geri dönüşleri ile 15 sn bozulmuş `config.toml` önbellek TTL süresi eklendi; kayıtlı Codex akıl yürütme düzeyi korunurken yapılandırılmamış model için bozulmamış uyarı (13 dil) ve `SubagentWorkspaceView` içinde canlı `phase` eşitlemesi sağlandı (PR #255, teşekkürler @nyt999sq)
+
+### v2.19.6
+
+**Yeni Özellikler**
+- `overview` Genel Bakış içindeki Model istatistikleri tablosuna, 13 arayüz dilinin tamamında "Maliyet" sütununun hemen sağına "Ort. TTFT" (`Avg TTFT`) sütunu eklendi; gerçek akış örnekleri mevcut olduğunda arabelleğe alınmış kuyruk boşaltmaları (`isBufferedTailFlush`) otomatik olarak hariç tutulur (PR #234, teşekkürler @qimengdunjia; arabellek kuyruğu filtrelemesi PR #239'dan esinlenilmiştir, teşekkürler @Hi-Jiajun)
+- `sync` Farklı hesaplarla tek bir aile kotasını paylaşan eşitlenmiş cihazlar için Çoklu cihaz kullanım eşitlemesi altına varsayılan olarak kapalı "Paylaşılan kota havuzu (Aile Grubu)" anahtarı eklendi; aynı zamanda "Tüm hesaplar" haftalık kota filtrelemesi ve gecikmeli eşitlemede `remoteGapLocked` kurtarma sorunu düzeltildi (#237, teşekkürler @Fang-Zang)
+
+**Hata Düzeltmeleri ve Güvenilirlik**
+- `subagent` MCP stdio 150 sn+ kapanma kilitlenmesi, Shell/Codex torun süreç stdio boru takılması, sınırsız `Retry-After` beklemeleri, sıkıştırma `max_completion_tokens` geri dönüşü ile UTF-8 sınır kesilmesi ve `live-status.json` süreçler arası yarış durumları giderildi (#244, teşekkürler @GavinYeow123); Codex etkinlik dışı izleyici varsayılanı 15 dakikaya çıkarıldı, rollout dosyası büyüme nabzı ve yapılandırılabilir `idleTimeoutMs` eklendi (#247, teşekkürler @SmileYangzy)
+- `backend` 7 temel arka uç uç durumu çözüldü: hesap yeniden yüklenirken `availableModels` kalıcılığı, `parseSessionData` `workspace` dışa aktarımı, Codex `app-server` `SIGKILL` yükseltmesi, çevirmende CRLF Markdown kod çiti işleme, yerelleştirilmiş sürüm notları eksik önbellek anahtarı uyuşmazlığı, Sidecar ayar yazma koruması ve sonlu sayı/tarih kontrolleriyle en uzun önek model fiyatlandırması (PR #241, teşekkürler @GavinYeow123)
+- `ui` Tamamlanan `ProgressOrb` üzerine gelindiğinde oluşan 60fps RAF sızıntısı, `ComposerWorkingBeam` 2Hz `MutationObserver` fırtınası ile WebGL bağlam kaybı geri dönüşü, gizli pencerede 4Hz uyarı yoklaması ve kenar çubuğu sürükleyerek boyutlandırma takılması düzeltildi (PR #242, teşekkürler @GavinYeow123); Antigravity yerleşik tarayıcısının `WebContentsView` katmanının sabitlenmiş alt ajan panelini kapatması önlendi (#248, teşekkürler @SmileYangzy)
+- `windows` Windows doğrudan başlatma kısayolları için paketle gelen `%APPDATA%\Antigravity\bin\agy-node.cmd` dosyasına geri dönüş eklendi (PR #240, teşekkürler @statertly-pixel) ve `conhost.exe` sürecinin arkada kalmak yerine temiz biçimde kapanması için Windows yeniden başlatma çalışanı `cmd.exe` sürecinden ayrıldı (#238, teşekkürler @sfgawrgarf)
+- `security` Dinamik olarak güncellenen i18n öznitelikleri korundu, otomatik izin vermede `once -> session` yetki yükseltmesi engellendi ve vekil URL kimlik bilgisi sansürleme, IPv6 `CONNECT` ile RFC 1928 SOCKS5 işleme güçlendirildi (PR #243, teşekkürler @GavinYeow123); RPC bağlaması öncesinde açık CDP hub yoklaması zorunlu kılındı, uzak veya yoklanmamış pencerelerde `file.*` RPC çağrıları korundu, doğrudan kaynaklar arası yönlendirmelerde `x-api-key`/`x-goog-api-key` başlıkları kaldırıldı ve macOS başlatıcı temizliği ile Windows `.cmd`/ADS kontrolleri sıkılaştırıldı (#246, teşekkürler @GavinYeow123)
+- `perf` Konuşma kaydı araması, JSON kaçışlı sorgu ön filtresi ve doğru son tur/başlık kurtarma ile bütçeli eşzamansız G/Ç yapısına yükseltildi; veritabanı ayrıştırma önbelleği `subagents.stats` dosya damgası önbelleklemesiyle 128 girdili LRU'ya çıkarıldı, `usage-sync` önbelleği sahipsiz SSH anlık görüntü temizliğiyle sınırlandırıldı ve çalışma alanı araçlarında 10 MiB dosya sınırı ile Worker yalıtımlı düzenli ifade zaman aşımları zorunlu kılındı (#245, teşekkürler @GavinYeow123)
+
 ### v2.19.5
 
 **Yeni Özellikler**

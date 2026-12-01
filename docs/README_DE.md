@@ -224,6 +224,32 @@ Alle Einstellungen greifen sofort unter **Powertools -> Einstellungen** und werd
 
 ## Changelog
 
+### v2.19.7
+
+**Neue Funktionen**
+- `accounts` Fügt unter Einstellungen -> Konten -> Automatisch wechseln die Option „Auslösende Kontingentgruppe“ (`autoSwitchQuotaGroup`: `any` / `active` / `gemini` / `claude`, Standard `any`) für alle 13 Oberflächensprachen hinzu, um zu steuern, welche Kontingentgruppe 5-%-Vorprüfungen, automatische Wechsel bei Erschöpfung und die Kandidaten-Rangfolge auslöst (#250, danke an @Ceasers)
+
+**Fehlerbehebungen und Zuverlässigkeit**
+- `quota` Behebt Doppelzählungen in `segDelta` bei kurzem Zurückspringen oder Jitter von `remainingFraction` durch Teleskopierung zusammenhängender Läufe mit monoton fallenden Prüfpunkten sowie gehärtetem `cycleStartMs`-Clipping (#253, danke an @fanchengliu)
+- `sidebar` Hält im Hintergrund laufende `/btw`-Nebenfragen nach einem Gesprächswechsel in der Seitenleisten-Gruppe „Aktive Unterhaltungen“ sichtbar (4-s-gedrosselte Prüfungen, 60 s Ablaufzeit) (#252, danke an @Ceasers) und begrenzt Beta-AI-Prüfungen laufender Durchläufe auf die aktuelle Unterhaltung, sodass Hintergrundaufgaben inaktive oder neue Chats nicht mehr blockieren (PR #257, danke an @nyt999sq)
+- `ui` Ergänzt eine dezente, themenadaptive geschlossene Hintergrundspur hinter teilweise gefüllten oder leeren Composer-Kontingent-Halos für klarer ablesbaren Restfortschritt und drosselt den Arbeitsstrahl bei unfokussiertem, aber sichtbarem Fenster auf ca. 20 fps statt ihn einzufrieren, während er im ausgeblendeten Zustand vollständig pausiert (#254, danke an @axunhiro-source)
+- `windows` Startet Antigravity über direkte Windows-Verknüpfungen mit `windowsHide: false`, sodass das Hauptfenster sofort sichtbar erscheint (#256, danke an @sfgawrgarf)
+- `subagent` Ergänzt `models_cache.json` (4-MiB-Limit) und `[desktop] enabled-reasoning-efforts` als Codex-Katalog-Fallbacks mit 15 s TTL für den degradierten `config.toml`-Cache, bewahrt gespeicherte Codex-Denktiefe samt nicht degradierter Warnung bei unkonfigurierten Modellen (13 Sprachen) und synchronisiert `phase` live in `SubagentWorkspaceView` (PR #255, danke an @nyt999sq)
+
+### v2.19.6
+
+**Neue Funktionen**
+- `overview` Fügt in den Modellstatistiken der Übersicht direkt nach „Kosten“ die Spalte „Ø TTFT“ (`Avg TTFT`) für alle 13 Oberflächensprachen hinzu und schließt gepufferte End-Flushes (`isBufferedTailFlush`) automatisch aus, sobald echte Streaming-Messwerte vorliegen (PR #234, danke an @qimengdunjia; Filterung gepufferter End-Flushes inspiriert von PR #239, danke an @Hi-Jiajun)
+- `sync` Fügt unter „Geräteübergreifende Nutzungssynchronisierung“ den standardmäßig deaktivierten Schalter „Gemeinsamer Kontingentpool (Familiengruppe)“ für synchronisierte Geräte hinzu, die sich über verschiedene Konten hinweg ein Familienkontingent teilen, und behebt zugleich die Wochenkontingent-Filterung für „Alle Konten“ sowie die `remoteGapLocked`-Wiederherstellung bei verzögerter Synchronisierung (#237, danke an @Fang-Zang)
+
+**Fehlerbehebungen und Zuverlässigkeit**
+- `subagent` Behebt den über 150 s dauernden MCP-stdio-Shutdown-Deadlock, hängende stdio-Pipes bei Shell-/Codex-Enkelprozessen, unbegrenzte `Retry-After`-Wartezeiten, den `max_completion_tokens`-Fallback und UTF-8-Grenzabschnitte bei der Kontextkomprimierung sowie prozessübergreifende Race-Conditions bei `live-status.json` (#244, danke an @GavinYeow123); erhöht den Standardwert des Codex-Inaktivitäts-Watchdogs auf 15 Minuten mit Rollout-Dateiwachstums-Heartbeat und konfigurierbarem `idleTimeoutMs` (#247, danke an @SmileYangzy)
+- `backend` Behebt 7 zentrale Backend-Randfälle: Beibehaltung von `availableModels` beim Neuladen von Konten, `workspace`-Export in `parseSessionData`, `SIGKILL`-Eskalation für Codex `app-server`, CRLF-Markdown-Codeblöcke im Übersetzer, fehlerhafter Miss-Cache-Schlüssel bei lokalisierten Versionshinweisen, Schreibschutz für Sidecar-Einstellungen sowie Longest-Prefix-Modellpreisermittlung mit Prüfungen auf endliche Zahlen und gültige Daten (PR #241, danke an @GavinYeow123)
+- `ui` Behebt das 60-fps-RAF-Leck beim Überfahren von `ProgressOrb` nach Abschluss, den 2-Hz-`MutationObserver`-Sturm samt WebGL-Kontextverlust-Fallback in `ComposerWorkingBeam`, 4-Hz-Warnungs-Polling in ausgeblendeten Fenstern sowie hängende Seitenleisten-Größenänderungen per Ziehen (PR #242, danke an @GavinYeow123); verhindert, dass die integrierte Browser-`WebContentsView` von Antigravity den angedockten Subagenten-Bereich verdeckt (#248, danke an @SmileYangzy)
+- `windows` Fällt für direkte Windows-Verknüpfungen auf das mitgelieferte `%APPDATA%\Antigravity\bin\agy-node.cmd` zurück (PR #240, danke an @statertly-pixel) und entkoppelt den Windows-Neustart-Worker von `cmd.exe`, sodass sich `conhost.exe` sauber schließt statt im Hintergrund zurückzubleiben (#238, danke an @sfgawrgarf)
+- `security` Bewahrt dynamisch aktualisierte i18n-Attribute, verhindert eine `once -> session`-Rechteausweitung bei der automatischen Freigabe und härtet die Schwärzung von Proxy-URL-Zugangsdaten, IPv6-`CONNECT` sowie RFC-1928-SOCKS5 (PR #243, danke an @GavinYeow123); verlangt vor der RPC-Bindung eine explizite CDP-Hub-Prüfung, schützt `file.*`-RPCs in Remote- oder ungeprüften Fenstern, entfernt `x-api-key`/`x-goog-api-key` bei direkten Cross-Origin-Weiterleitungen und verschärft die macOS-Launcher-Bereinigung sowie Windows-`.cmd`-/ADS-Prüfungen (#246, danke an @GavinYeow123)
+- `perf` Stellt die Transkriptsuche auf budgetierte asynchrone I/O mit JSON-escaped Vorfilterung und präziser Wiederherstellung von End-Runden und Titeln um, erhöht den DB-Parse-Cache auf 128 LRU-Einträge samt Datei-Zeitstempel-Caching für `subagents.stats`, begrenzt den `usage-sync`-Cache inklusive Bereinigung verwaister SSH-Snapshots und erzwingt 10-MiB-Dateigrenzen sowie Worker-isolierte Regex-Timeouts in Workspace-Werkzeugen (#245, danke an @GavinYeow123)
+
 ### v2.19.5
 
 **Neue Funktionen**

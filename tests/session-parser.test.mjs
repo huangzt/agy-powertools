@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseSessionData } from '../lib/session-parser.mjs';
+import { readDatabase } from '../lib/database.mjs';
 import { pricedSession } from '../lib/native-host.mjs';
 
 // These fixtures only use protobuf integers and length-delimited fields.
@@ -31,6 +33,37 @@ const rates = [
   { model: 'gemini-4-neon', input: 3, cache: 0.3, output: 6 }
 ];
 const closeTo = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-10, `${actual} != ${expected}`);
+
+test('database parse cache keeps 128 entries and evicts the least recently used DB', t => {
+  const appDataDir = mkdtempSync(join(tmpdir(), 'agy-db-lru-'));
+  t.after(() => rmSync(appDataDir, { recursive: true, force: true }));
+  const conversations = join(appDataDir, 'conversations');
+  mkdirSync(conversations);
+  const firstFile = join(conversations, '0.db');
+  const db = new DatabaseSync(firstFile);
+  try {
+    db.exec('CREATE TABLE gen_metadata(idx INTEGER PRIMARY KEY, data BLOB); CREATE TABLE steps(idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB);');
+  } finally {
+    db.close();
+  }
+  const first = readDatabase(appDataDir, '0');
+  assert.ok(first);
+  let second;
+  for (let i = 1; i < 128; i++) {
+    copyFileSync(firstFile, join(conversations, `${i}.db`));
+    const parsed = readDatabase(appDataDir, String(i));
+    assert.ok(parsed);
+    if (i === 1) second = parsed;
+  }
+  assert.equal(readDatabase(appDataDir, '0'), first);
+  copyFileSync(firstFile, join(conversations, '128.db'));
+  assert.ok(readDatabase(appDataDir, '128'));
+  assert.equal(readDatabase(appDataDir, '0'), first);
+  assert.notEqual(readDatabase(appDataDir, '1'), second);
+  const modified = new Date(Date.now() + 10000);
+  utimesSync(firstFile, modified, modified);
+  assert.notEqual(readDatabase(appDataDir, '0'), first);
+});
 
 function fixture(t, steps, seed, { withPayload = false } = {}) {
   const root = mkdtempSync(join(process.cwd(), '.agy-test-compact-'));
@@ -274,4 +307,24 @@ test('the first canceled request still supplies a client context estimate', t =>
   assert.equal(context.usedTokens, 12000);
   assert.equal(context.maxTokens, 512000);
   assert.deepEqual(context.models.map(m => [m.fullName, m.isCurrent, m.usedTokens]), [[neon, true, 12000]]);
+});
+
+test('parseSessionData exposes database workspace metadata when trajectory_metadata_blob is present', t => {
+  const root = mkdtempSync(join(process.cwd(), '.agy-test-workspace-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const logs = join(root, 'brain', 'ws-conv', '.system_generated', 'logs');
+  mkdirSync(logs, { recursive: true });
+  mkdirSync(join(root, 'conversations'));
+  writeFileSync(join(logs, 'transcript.jsonl'), JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'hi' }) + '\n');
+  const db = new DatabaseSync(join(root, 'conversations', 'ws-conv.db'));
+  try {
+    db.exec('CREATE TABLE gen_metadata(idx INTEGER PRIMARY KEY, data BLOB); CREATE TABLE steps(idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB); CREATE TABLE trajectory_metadata_blob(id TEXT PRIMARY KEY, data BLOB);');
+    const wsUri = 'file:///D:/projects/demo-repo';
+    const wsBlob = field(1, field(1, wsUri));
+    db.prepare("INSERT INTO trajectory_metadata_blob(id, data) VALUES ('main', ?)").run(wsBlob);
+  } finally {
+    db.close();
+  }
+  const parsed = parseSessionData('ws-conv', { appDataDir: root, includeSessions: false });
+  assert.deepEqual(parsed.workspace, { name: 'demo-repo', path: 'D:/projects/demo-repo' });
 });
