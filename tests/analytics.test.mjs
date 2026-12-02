@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -12,6 +14,7 @@ import { requestEvents, resolveUsageDataDirs, usageDashboard } from '../lib/anal
 import { classifyCheckpoint, readDatabase } from '../lib/database.mjs';
 import { annotateCacheAnomalies, robustPeakTps, summarizeRequests } from '../lib/dashboard.mjs';
 import { startNativeIntegration } from '../lib/native-host.mjs';
+import { buildPeerSnapshot, writePeerSnapshot } from '../lib/usage-sync.mjs';
 test('buffered provider responses use whole-request timing while genuine streamed responses exclude TTFT',()=>{
  const events=requestEvents({generations:[
   {requestId:'same-id',stepIndices:[8],modelName:'model',inputTokens:100,cacheReadTokens:0,outputTokens:1000,thinkingTokens:800,responseTokens:200,ttftMs:9990,streamingMs:10},
@@ -77,6 +80,10 @@ test('quota tracker computes full-cycle 100% quota from resetTimeMs minus window
 test('request cache hit rate counts cached tokens within total input, not output',()=>{
  const events=requestEvents({generations:[{stepIndices:[],modelName:'Gemini',inputTokens:25,cacheReadTokens:75,outputTokens:1000},{stepIndices:[],modelName:'Gemini',inputTokens:0,cacheReadTokens:0,outputTokens:0}],times:new Map()},'source');
  assert.equal(events[0].cacheHitPercent,75);assert.equal(events[1].cacheHitPercent,null);
+ // Fallback IDs include conversationId to avoid cross-conversation collisions when requestId/executionId/timestampMs are absent
+ const evA=requestEvents({generations:[{index:0,executionId:'',stepIndices:[],modelName:'Gemini',error:'503',inputTokens:0,cacheReadTokens:0,outputTokens:0}],times:new Map()},'conv-a');
+ const evB=requestEvents({generations:[{index:0,executionId:'',stepIndices:[],modelName:'Gemini',error:'503',inputTokens:0,cacheReadTokens:0,outputTokens:0}],times:new Map()},'conv-b');
+ assert.notEqual(evA[0].id,evB[0].id);
 });
 
 test('Orchestrator planner and execution requests price by underlying model and count toward Gemini quota',()=>{
@@ -486,7 +493,7 @@ test('usageDashboard persists db-events-cache incrementally, purges deleted DBs,
     const dbCachePath = join(profile, 'plugin_data', 'agy-powertools', 'db-events-cache.json');
     assert.equal(existsSync(dbCachePath), true);
     const savedInitial = JSON.parse(readFileSync(dbCachePath, 'utf8'));
-    assert.equal(savedInitial.version, 3);
+    assert.equal(savedInitial.version, 4);
     assert.deepEqual(Object.keys(savedInitial.files).sort(), ['conv-a.db', 'conv-b.db']);
 
     // Same size & same pinned mtime: maxAgeMs:0 skips 30s summary cache but reuses unchanged DB cache
@@ -520,6 +527,43 @@ test('usageDashboard persists db-events-cache incrementally, purges deleted DBs,
   }
 });
 
+test('refreshActive rereads WAL and recent DBs with unchanged stamps while reusing cold events', t => {
+  const profile = mkdtempSync(join(tmpdir(), 'agy-active-dbs-'));
+  const sec = Math.floor(Date.now() / 1000) - 600;
+  const old = sec - 3 * 86400;
+  const paths = {};
+  const mtimes = { wal: old, recent: sec, cold: old };
+  const seed = (id, inTok) => writeSyntheticConversationDb(profile, id, { requestId: id, inTok, sec });
+  let writer, mockStat;
+  try {
+    for (const id of Object.keys(mtimes)) paths[id] = seed(id, 100);
+    writer = new DatabaseSync(paths.wal);
+    writer.exec('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE wal_marker(id INTEGER);');
+    const walPath = `${paths.wal}-wal`;
+    const originalStat = fs.statSync;
+    const frozenWalStat = originalStat(walPath);
+    mockStat = t.mock.method(fs, 'statSync', (path, ...args) => path === walPath ? frozenWalStat : originalStat(path, ...args));
+    syncBuiltinESMExports();
+    const pinMtimes = () => {
+      for (const [id, mtime] of Object.entries(mtimes)) utimesSync(paths[id], mtime, mtime);
+    };
+    const usage = options => Object.fromEntries(usageDashboard(profile, { includeCli: false, ...options }).requests.map(r => [r.id, r.inputTokens]));
+    pinMtimes();
+    assert.deepEqual(usage(), { wal: 100, recent: 100, cold: 100 });
+    for (const id of Object.keys(mtimes)) seed(id, 120);
+    assert.ok(originalStat(walPath).size > frozenWalStat.size);
+    pinMtimes();
+    assert.deepEqual(usage({ maxAgeMs: 0 }), { wal: 100, recent: 100, cold: 100 });
+    assert.deepEqual(usage({ refreshActive: true }), { wal: 120, recent: 120, cold: 100 });
+    assert.deepEqual(usage({ force: true }), { wal: 120, recent: 120, cold: 120 });
+  } finally {
+    mockStat?.mock.restore();
+    syncBuiltinESMExports();
+    writer?.close();
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
+
 test('usageDashboard hydrates from valid db-events-cache across cold key switches and falls back on corrupt or mismatched versions', () => {
   const profileA = mkdtempSync(join(tmpdir(), 'agy-db-cache-cold-a-'));
   const profileB = mkdtempSync(join(tmpdir(), 'agy-db-cache-cold-b-'));
@@ -533,7 +577,7 @@ test('usageDashboard hydrates from valid db-events-cache across cold key switche
     const dbCachePath = join(pluginDataDir, 'db-events-cache.json');
 
     writeFileSync(dbCachePath, JSON.stringify({
-      version: 3,
+      version: 4,
       files: {
         'conv-cold.db': {
           stamp,
@@ -595,7 +639,7 @@ test('usageDashboard hardens db-events-cache against unsafe keys, malformed even
 
     // 1. Unsafe path-traversal key (../evil.db), malformed event missing retryErrors, and stale buffered-tail speed
     writeFileSync(dbCachePath, JSON.stringify({
-      version: 3,
+      version: 4,
       files: {
         '../evil.db': {
           stamp: '1:1|',
@@ -691,10 +735,11 @@ test('usageDashboard honors maxAgeMs cache TTL and invalidates archiveMemCache w
   }
 });
 
-test('native-host dashboard and quota.observe avoid forced full DB rescans by default', async () => {
+test('native-host manual dashboard refresh picks up recent databases and shared peers', async () => {
   const root = mkdtempSync(join(tmpdir(), 'agy-host-incremental-'));
   const appDir = join(root, 'antigravity');
   const dataDir = join(root, 'plugin-data');
+  const syncDir = join(root, 'shared');
   const portFile = join(root, 'port');
   const origin = 'https://127.0.0.1:5124';
   const prevEnvDir = process.env.ANTIGRAVITY_APP_DATA_DIR;
@@ -710,7 +755,7 @@ test('native-host dashboard and quota.observe avoid forced full DB rescans by de
     utimesSync(dbPath, sec, sec);
 
     writeFileSync(portFile, '12346\n');
-    writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ enabled: true, multiAccount: false, pricingMode: 'standard' }));
+    writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({ enabled: true, multiAccount: false, pricingMode: 'standard', syncEnabled: true, syncDir }));
     globalThis.fetch = async () => ({ json: async () => [{ id: 'w1', type: 'page', title: 'Antigravity', url: origin + '/c/a', webSocketDebuggerUrl: 'ws://127.0.0.1:12346/devtools/page/a' }] });
 
     stop = startNativeIntegration({
@@ -748,12 +793,15 @@ test('native-host dashboard and quota.observe avoid forced full DB rescans by de
     assert.equal(first.totalRequests, 1);
     assert.equal(first.requests[0].inputTokens, 100_000);
 
-    // Same 3-byte varint size (100_000 -> 200_000) and pinned mtime: neither dashboard(force:true) nor quota.observe forces a full DB rescan
+    // A pinned stamp stays cached on passive calls, but manual refresh rereads the recent DB.
     writeSyntheticConversationDb(appDir, 'conv-host', { requestId: 'host-req-1', inTok: 200_000, sec });
     utimesSync(dbPath, sec, sec);
+    writePeerSnapshot(syncDir, 'device-test-peer.json', buildPeerSnapshot({ deviceId: 'test-peer', deviceName: 'Test peer' }));
 
+    assert.equal((await rpc('dashboard')).requests[0].inputTokens, 100_000);
     const refreshClick = await rpc('dashboard', { force: true });
-    assert.equal(refreshClick.requests[0].inputTokens, 100_000);
+    assert.equal(refreshClick.requests[0].inputTokens, 200_000);
+    assert.ok(refreshClick.devices.some(device => device.deviceId === 'test-peer'));
 
     const obsReply = await rpc('quota.observe', {
       groups: [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.99, resetTimeMs }] }],
@@ -762,7 +810,7 @@ test('native-host dashboard and quota.observe avoid forced full DB rescans by de
     assert.equal(obsReply.skipped, undefined);
     assert.equal(obsReply.estimates[0].observedRequests, 1);
     const savedSamples = JSON.parse(readFileSync(join(dataDir, 'quota-samples.json'), 'utf8'));
-    assert.equal(savedSamples[0].checkpoints.at(-1).observedTokens, 100_010);
+    assert.equal(savedSamples[0].checkpoints.at(-1).observedTokens, 200_010);
 
     // Real incremental addition (new file / changed stamp) is picked up immediately on dashboard(force:true)
     const db2 = writeSyntheticConversationDb(appDir, 'conv-host-2', { requestId: 'host-req-2', inTok: 50, sec: sec + 60 });
@@ -1003,7 +1051,7 @@ test('CHECKPOINT (step_type=23) compaction classification, enum resolution, fork
   }
 });
 
-test('workspace metadata extraction handles file/vscode-remote URIs, Windows paths, malformed protobuf, checkpoints, and v2-to-v3 cache rescan', async () => {
+test('workspace metadata extraction handles file/vscode-remote URIs, Windows paths, malformed protobuf, checkpoints, and legacy cache rescan', async () => {
   const { parseWorkspaceUri, decodeWorkspaceMetadata } = await import('../lib/database.mjs');
   const { distributionProjects, projectIdentity, summarizeProjects } = await import('../lib/analytics.mjs');
 
@@ -1135,12 +1183,12 @@ test('workspace metadata extraction handles file/vscode-remote URIs, Windows pat
     mkdirSync(pluginDataDir, { recursive: true });
     const dbCachePath = join(pluginDataDir, 'db-events-cache.json');
     writeFileSync(dbCachePath, JSON.stringify({
-      version: 2,
+      version: 3,
       files: {
         'conv-proj.db': {
           stamp: stampOf(dbWithMeta),
           events: [{
-            id: 'stale-v2-cached-event',
+            id: 'stale-v3-cached-event',
             conversationId: 'conv-proj',
             timestampMs: sec * 1000,
             model: 'Gemini 4 Carbon (High)',
@@ -1155,10 +1203,10 @@ test('workspace metadata extraction handles file/vscode-remote URIs, Windows pat
       }
     }));
 
-    // Force cold load from disk cache; v2 must be rejected so SQLite rescans and populates project metadata
+    // Cold load must reject the previous event cache and rescan SQLite.
     usageDashboard(otherProfile, { includeCli: false });
     const dash = usageDashboard(profile, { includeCli: false, maxAgeMs: 0 });
-    assert.equal(dash.requests.some(r => r.id === 'stale-v2-cached-event'), false, 'v2 cache must invalidate automatically on upgrade to v3');
+    assert.equal(dash.requests.some(r => r.id === 'stale-v3-cached-event'), false);
 
     const genEvt = dash.requests.find(r => r.id === 'req-proj-1');
     const cpEvt = dash.requests.find(r => r.id === 'req-proj-cp');
@@ -1182,9 +1230,9 @@ test('workspace metadata extraction handles file/vscode-remote URIs, Windows pat
     assert.equal(distributionProjects(projStats, 5).length, 2);
     assert.equal(projectIdentity(genEvt).id, '/work/projects/demo-repo');
 
-    // Verify persisted disk cache upgraded to version 3 with project fields intact
+    // Verify that the rebuilt cache retains project fields.
     const persisted = JSON.parse(readFileSync(dbCachePath, 'utf8'));
-    assert.equal(persisted.version, 3);
+    assert.equal(persisted.version, 4);
     assert.equal(persisted.files['conv-proj.db'].events[0].projectName, 'demo-repo');
     assert.equal(persisted.files['conv-proj.db'].events[0].projectPath, '/work/projects/demo-repo');
     assert.equal(readDatabase(profile, 'conv-legacy', { force: true }).workspace, null);
