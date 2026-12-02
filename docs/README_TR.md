@@ -215,6 +215,36 @@ Her ayar **Powertools -> Ayarlar** altında canlı olarak uygulanır ve otomatik
 <a id="surum-notlari"></a>
 ## Sürüm Notları
 
+### v2.19.12
+
+**Hata Duzeltmeleri ve Salt Okunur Gozlemlenebilirlik**
+- `accounts` PR #296 eklendi: aktif hesap canli `capabilities().email` ile hizalandi, `credentialMismatch` uyarilari korunup satir ici gosterildi ve POSIX dis anahtar degisikligi kurtarmasi duzeltildi
+- `progress` Yerel calismaya hic mudahale etmeyen salt okunur akis kesintisi (`stream idle timeout` / `unexpected EOF`) siniflandirmasi ve 90sn sessizlik ipucu eklendi (#297)
+- `ui` PR #236 eklendi ve guclendirildi: Linux X11 cercevesiz pencere viewport tasmasi (zoom-out korumasi ile) duzeltildi; Windows ve macOS etkilenmez
+
+### v2.19.11
+
+**Arayuz Cilasi ve Hata Duzeltmeleri**
+- `outline` Dar/bolunmus gorunumlerde `.invisible` ile gizlenen yerel Antigravity sohbet gezginini CSS ile korur (temiz sol boslukla) ve yedek anahatti ince yerel cizgilere donusturur (#280)
+- `subagent` Yinelenen ve sabit kodlu Codex `service_tier` secenekleri duzeltildi: yalnizca Codex CLI `serviceTiers` degerlerini (`Fast` / `Ultrafast`) okur, desteklemeyen modellerde satiri gizler ve model degisiminde gecersiz degeri temizler (PR #295)
+
+### v2.19.10
+
+**Yeni Özellikler**
+- `subagent` Codex `service_tier` (hız kademesi) ayarı ve MCP geçersiz kılma desteği 13 arayüz dilinin tamamında yerelleştirme ile eklendi ve güçlendirildi (PR #295)
+
+**Hata Düzeltmeleri ve Güvenilirlik**
+- `proxy` Uzak `http://` proxy yönlendirmesi desteklendi, `createProxyFetcher` içine önbellekli işletim sistemi sistem proxy geri dönüşü eklendi ve Codex alt süreçlerine proxy ortam değişkenleri enjekte edildi (#291)
+- `updates` `!canInstall` güncelleme sonuçları için 15 dakikalık kısa yeniden deneme TTL süresi uygulandı ve reddedilen `HEAD` varlık yoklamaları için `Range: bytes=0-0` ile `GET` geri dönüşü eklendi (#283)
+- `outline` Dar ve sağ panelli düzenlerde gizli (`invisible`) yerel sohbet ana hattı devralındı ve `MutationObserver` / `ResizeObserver` ile izleme eklendi (#280)
+- `composer` Yalnızca `/btw` yan soru etkinliği ana giriş alanı çalışma ışınından hariç tutulurken gerçek alt ajanların ışığı ve kenar çubuğu takibi korundu (#289)
+
+### v2.19.9
+
+**Yeni Özellikler**
+- `composer` Bağlam ve oturum istatistiği açılır panelleri geliştirildi: genişletilebilir bağlam alt kategorileri (`skills` tekilleştirmesi ve doğru oransal paylaştırma ile), mini grafik altında yükseklik sıçraması yapmayan kalıcı ayrıntı şeridi (çıktı, TTFT, yeniden denemeler ve Akış / Uçtan uca etiketi), TTFT yüzdelik dilim (`Son | P50 | P90 | Ort.`) ve tahmini önbellek tasarrufu ipuçları, hata özetiyle otomatik yeniden deneme sayısı ve çok modelli oturumlar için varsayılan olarak daraltılmış model dağılımı eklendi (#264)
+- `overview` Çapraz filtreleme, tek tıkla detay geçişi ve kompakt 2 kartlı dağılım eklendi: proje, model veya cihaza tıklayarak kapatılabilir filtre çipleri ve eski filtre temizliği ile Genel Bakışı filtreleyin, projeler, modeller ve hatalardan İstekler / Hatalar görünümüne tek tıkla geçin, tam sayfa ve hızlı açılır pencerede sekme değiştirirken Genel Bakış filtre ve görünüm durumunu koruyun, model istatistikleri tablosunda `P50 / P90` TTFT ve token ayrımı ipuçlarını görün, kullanım ve cihaz dağılımlarını yan yana Token / Maliyet kartlarına ayırın ve fiyatlandırılmış istek kapsamı ile paylaşımsız havuz haftalık dönem notlarını görüntüleyin (#275)
+
 ### v2.19.8
 
 **Yeni Özellikler**

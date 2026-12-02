@@ -274,6 +274,36 @@ sh ./install.sh
 
 ## 更新日志
 
+### v2.19.12
+
+**问题修复与只读可观测性**
+- `accounts` 吸收 PR #296：将 `Quotas` / `AccountSwitcher` / `QuickPopover` / 刷新动作统一对齐实时 `capabilities().email`，刷新或编辑账号时保留 `credentialMismatch` 状态并内联展示凭据漂移警告，同时修复 POSIX 外部改写密钥后切回原活跃账号被误判 `unchanged` 的问题
+- `progress` 新增纯只读流式断流识别与静默提示（零干预原生执行，#297）：将 `stream idle timeout` 与 `stream reading error: unexpected EOF` 归类为「断流超时」并在错误表与会话重试浮层中标注，且在流式/思考阶段连续静默超过 90 秒时于总览进度卡片显示温和琥珀色提示
+- `ui` 吸收并加固 PR #236：修复 Linux X11 无边框窗口视口大于物理窗口导致左下角设置按钮、底栏与「查看用量」等浮层被裁切的问题，限定仅 Linux 非缩放溢出时生效，Windows 与 macOS 完全零影响
+
+### v2.19.11
+
+**体验打磨与问题修复**
+- `outline` 窄屏 / 分屏下通过 CSS 直接保活 Antigravity 原生会话目录（`conversation-navigator.invisible`）并预留左侧微距，不再用圆点列表覆盖正文；同时将旧版兜底目录重绘为 Antigravity 同款细横线刻度与渐隐遮罩（#280）
+- `subagent` 修复 Codex 速度档位（`service_tier`）展示重复与硬编码预设的问题：严格按 Codex CLI `serviceTiers` 动态读取真实档位（如 `Fast` / `Ultrafast`，跳过已废弃的 `additionalSpeedTiers` 重复项），无档位模型自动隐藏设置项并在切模型时清空失效档位（PR #295）
+
+### v2.19.10
+
+**新功能**
+- `subagent` 新增并加固 Codex `service_tier`（速度档位）设置与 MCP 覆盖参数，完整适配全部 13 种界面语言（PR #295）
+
+**问题修复与可靠性**
+- `proxy` 支持远程 `http://` 代理路由，在 `createProxyFetcher` 中补充带缓存的操作系统代理回退，并为 Codex 子进程注入代理环境变量（#291）
+- `updates` 为 `!canInstall` 更新检查结果启用 15 分钟短重试 TTL，并在 `HEAD` 资源探测被拒时自动回退至 `Range: bytes=0-0` 的 `GET` 探测（#283）
+- `outline` 接管窄屏与右侧栏布局下被隐藏（`invisible`）的原生会话大纲，并通过 `MutationObserver` / `ResizeObserver` 持续追踪布局与可见性变化（#280）
+- `composer` 将仅含 `/btw` 侧边对话的活动排除出主输入框流光动画，同时保留真实子智能体的流光提示与侧边栏追踪（#289）
+
+### v2.19.9
+
+**新功能**
+- `composer` 增强上下文与会话统计弹层：上下文分类支持折叠展开子项（去重 `skills` 并按比例折算精确计数）；吞吐折线图新增常驻无跳动明细条（输出、TTFT、重试与流式 / 整包标记）；在「首 Token 延迟」提示中展示 `最近 | P50 | P90 | 均值`，在「缓存命中」与「API 参考费用」提示中展示缓存预估节省；并在「更多统计」中新增自动重试计数及错误摘要，以及多模型会话的默认折叠「按模型分布」（#264）
+- `overview` 增强概览交互与分布视图：支持点击项目、模型或设备进行跨卡片联动筛选与可关闭筛选标签（切换时间范围时自动清理失效筛选），支持从项目、模型与错误数一键下钻至请求 / 错误事件表，并在完整页与快捷浮窗切换标签页时保留概览筛选与视图状态；模型统计表新增首字 `P50 / P90` 与 Token 构成提示；将用量分布与设备分布拆分为紧凑并排的 Token / 费用双卡，并补充未定价覆盖率与多账号非共享池周周期来源提示（#275）
+
 ### v2.19.8
 
 **新功能**

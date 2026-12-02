@@ -15,6 +15,7 @@ import {
   CODEX_MODELS_CACHE_TTL_MS,
   detectCodexBinary,
   inferContextWindowLimit,
+  isValidServiceTier,
   listCodexModels,
   normalizeCodexModelEntry,
   readCodexConfigDefaults,
@@ -385,18 +386,20 @@ test('detectCodexBinary and listCodexModels surface an actionable status when Wi
   assert.equal(recovered.blockedPath, undefined);
 });
 
-test('readCodexConfigDefaults reads only top-level model, model_reasoning_effort, and model_context_window before any [section]', () => {
+test('readCodexConfigDefaults reads only top-level model, model_reasoning_effort, service_tier, and model_context_window before any [section]', () => {
   const sampleToml = [
     '# Codex config',
     'api_key = "sk-top-secret-must-never-be-read"',
     'openai_base_url = "https://secret.example.com/v1"',
     'model = "cpa/GPT-6.2-Astra" # keep exact case',
     'model_reasoning_effort = "xhigh"',
+    'service_tier = "priority" # speed tier',
     'model_context_window = 500_000 # 500k context',
     '',
     '[profiles.other]',
     'model = "should-not-override"',
     'model_reasoning_effort = "low"',
+    'service_tier = "flex"',
     'model_context_window = 128000',
     '',
     '[model_providers.custom]',
@@ -413,9 +416,10 @@ test('readCodexConfigDefaults reads only top-level model, model_reasoning_effort
   assert.deepEqual(parsed, {
     model: 'cpa/GPT-6.2-Astra',
     reasoningEffort: 'xhigh',
+    serviceTier: 'priority',
     contextWindow: 500000
   });
-  assert.equal(Object.keys(parsed).length, 3);
+  assert.equal(Object.keys(parsed).length, 4);
   assert.equal(JSON.stringify(parsed).includes('sk-top-secret'), false);
   assert.equal(JSON.stringify(parsed).includes('secret.example.com'), false);
 });
@@ -898,7 +902,7 @@ test('listCodexModels refreshes a config fallback after 15s and uses the full TT
   }
 });
 
-test('buildCodexResumeCommand and buildCodexChildEnv behave safely', () => {
+test('buildCodexResumeCommand and buildCodexChildEnv behave safely', async () => {
   assert.equal(
     buildCodexResumeCommand({ binPath: '/usr/local/bin/codex', fromPath: true, sessionId: 'thread_12345' }),
     'codex resume thread_12345'
@@ -909,7 +913,7 @@ test('buildCodexResumeCommand and buildCodexChildEnv behave safely', () => {
   );
   assert.equal(buildCodexResumeCommand({ binPath: 'codex', fromPath: true, sessionId: '../bad' }), '');
 
-  const scrubbed = buildCodexChildEnv({
+  const scrubbed = await buildCodexChildEnv({
     PATH: '/usr/bin',
     CODEX_THREAD_ID: 't1',
     CODEX_SESSION_ID: 's1',
@@ -919,6 +923,56 @@ test('buildCodexResumeCommand and buildCodexChildEnv behave safely', () => {
   assert.equal(Object.hasOwn(scrubbed, 'CODEX_SESSION_ID'), false);
   assert.equal(Object.hasOwn(scrubbed, 'codex_thread_id'), false);
   assert.equal(scrubbed.NO_COLOR, '1');
+});
+
+test('Codex child proxy env prefers explicit values, then Powertools settings, then the cached system proxy', async () => {
+  const tmp = makeTempDir();
+  try {
+    const settingsDir = join(tmp.dir, '.gemini', 'antigravity', 'plugin_data', 'agy-powertools');
+    mkdirSync(settingsDir, { recursive: true });
+    const proxyUrl = 'http://user:password@127.0.0.1:7890';
+    const saveProxy = proxyEnabled => writeFileSync(join(settingsDir, 'settings.json'), JSON.stringify({
+      proxyEnabled, proxyUrl, proxyBypass: 'internal.example'
+    }));
+    let reads = 0;
+    const opts = { home: tmp.dir, readSystemProxies: async () => {
+      reads++;
+      return [{ url: 'socks5h://127.0.0.1:1080' }];
+    } };
+    saveProxy(true);
+    for (const key of ['HTTPS_PROXY', 'http_proxy', 'ALL_PROXY']) {
+      const explicit = { [key]: 'http://explicit.example:8080', no_proxy: '.test' };
+      assert.deepEqual(await buildCodexChildEnv(explicit, opts), { ...explicit, NO_COLOR: '1' });
+    }
+    const configured = await buildCodexChildEnv({ no_proxy: '.extra', NODE_USE_ENV_PROXY: '0' }, opts);
+    assert.equal(configured.HTTP_PROXY, proxyUrl);
+    assert.equal(configured.HTTPS_PROXY, proxyUrl);
+    assert.equal(configured.NO_PROXY, 'localhost,127.0.0.1,::1,internal.example,.extra');
+    assert.equal(configured.no_proxy, configured.NO_PROXY);
+    assert.equal(configured.NODE_USE_ENV_PROXY, '0');
+    assert.equal(reads, 0);
+
+    const script = join(tmp.dir, 'fail-with-proxy.mjs');
+    writeFileSync(script, 'console.error("Proxy request failed:", process.env.HTTPS_PROXY); process.exitCode = 1; process.stdin.resume();');
+    await assert.rejects(runCodexExec({
+      binPath: process.execPath, prompt: 'test', cwd: tmp.dir, home: tmp.dir, env: {},
+      spawnFn: makeFakeSpawnForNodeScript(script, process.execPath)
+    }), error => error.code === 'codex-exec-failed'
+      && error.message.includes('http://***@127.0.0.1:7890')
+      && !error.message.includes('password'));
+
+    saveProxy(false);
+    const [system, again] = await Promise.all([buildCodexChildEnv({}, opts), buildCodexChildEnv({}, opts)]);
+    assert.deepEqual(system, {
+      NO_COLOR: '1',
+      ALL_PROXY: 'socks5h://127.0.0.1:1080',
+      NO_PROXY: 'localhost,127.0.0.1,::1,internal.example'
+    });
+    assert.deepEqual(again, system);
+    assert.equal(reads, 1);
+  } finally {
+    tmp.clean();
+  }
 });
 
 test('runCodexExec streams JSONL events for new and resume runs, preserves exact case & sandbox_mode, computes telemetry, and handles stdin errors explicitly', async () => {
@@ -1732,4 +1786,116 @@ test('a resumed Codex rollout must change and its activity never extends the ove
   assert.equal(activeChild.killed, false);
   t.mock.timers.tick(80);
   await timedOut;
+});
+
+test('service_tier validation, model catalog discovery, and runCodexExec arg forwarding', async () => {
+  for (const tier of ['default', 'priority', 'fast', 'flex', 'ultrafast']) {
+    assert.equal(isValidServiceTier(tier), true, `${tier} must be valid`);
+  }
+  for (const bad of ['', ' ', 'fast;rm', 'fast tier', 'fast\n', 'a'.repeat(33), null, 42, {}]) {
+    assert.equal(isValidServiceTier(bad), false, `${JSON.stringify(bad)} must be rejected`);
+  }
+
+  const normalized = normalizeCodexModelEntry({
+    id: 'gpt-6.2-sol',
+    displayName: 'GPT-6.2-Sol',
+    defaultServiceTier: 'priority',
+    serviceTiers: [
+      { id: 'priority', name: 'Fast', description: '2x speed \u00b7 increased usage' },
+      'flex\n',
+      { id: 42 }
+    ],
+    additionalSpeedTiers: ['fast', 'priority', 'ultrafast\n', { id: 42 }]
+  });
+  assert.equal(normalized.defaultServiceTier, 'priority');
+  assert.deepEqual(normalized.supportedServiceTiers, [
+    { serviceTier: 'priority', name: 'Fast', description: '2x speed / increased usage' }
+  ]);
+  assert.deepEqual(normalizeCodexModelEntry({
+    id: 'no-speed-model',
+    serviceTiers: [],
+    additionalSpeedTiers: ['fast']
+  }).supportedServiceTiers, []);
+  assert.deepEqual(normalizeCodexModelEntry({
+    id: 'legacy-codex-model',
+    additionalSpeedTiers: ['fast', 'ultrafast', 'bad\n', { id: 42 }]
+  }).supportedServiceTiers, [
+    { serviceTier: 'fast', name: '', description: '' },
+    { serviceTier: 'ultrafast', name: '', description: '' }
+  ]);
+  assert.equal(normalizeCodexModelEntry({ id: 'test-model', defaultServiceTier: 'fast\n' }).defaultServiceTier, '');
+  assert.equal(readCodexConfigDefaults({
+    existsFn: () => true,
+    readFileFn: () => 'service_tier = "fast\\n"'
+  }).serviceTier, '');
+
+  const seenArgv = [];
+  const spawnFake = (cmd, args) => {
+    seenArgv.push([cmd, ...args]);
+    const child = new EventEmitter();
+    child.stdin = new PassThrough();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.exitCode = null;
+    child.signalCode = null;
+    child.killed = false;
+    child.kill = () => { child.killed = true; return true; };
+    setImmediate(() => {
+      child.stdout.write(JSON.stringify({ type: 'thread.started', thread_id: 'thread_tier_1234' }) + '\n');
+      child.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'ok' } }) + '\n');
+      child.stdout.write(JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 10, cached_input_tokens: 0, output_tokens: 5 } }) + '\n');
+      child.stdout.end();
+      child.exitCode = 0;
+      child.emit('close', 0, null);
+    });
+    return child;
+  };
+
+  await runCodexExec({
+    binPath: '/usr/local/bin/codex',
+    prompt: 'hello',
+    model: 'gpt-6.2-sol',
+    reasoningEffort: 'high',
+    serviceTier: ' ultrafast ',
+    platform: 'darwin',
+    spawnFn: spawnFake
+  });
+  assert.deepEqual(seenArgv[0].slice(seenArgv[0].indexOf('-m')), [
+    '-m', 'gpt-6.2-sol',
+    '-c', 'model_reasoning_effort="high"',
+    '-c', 'service_tier="ultrafast"',
+    '-'
+  ]);
+
+  await runCodexExec({
+    binPath: '/usr/local/bin/codex',
+    prompt: 'follow-up',
+    sessionId: 'thread_tier_1234',
+    serviceTier: 'default',
+    platform: 'darwin',
+    spawnFn: spawnFake
+  });
+  assert.equal(seenArgv[1].includes('service_tier="default"'), true);
+
+  await runCodexExec({
+    binPath: '/usr/local/bin/codex',
+    prompt: 'inherit config',
+    serviceTier: null,
+    platform: 'darwin',
+    spawnFn: spawnFake
+  });
+  assert.equal(seenArgv[2].some(arg => String(arg).includes('service_tier=')), false);
+
+  for (const serviceTier of ['fast;rm', 'fast\n', '\t', 42, {}]) {
+    await assert.rejects(
+      runCodexExec({
+        binPath: '/usr/local/bin/codex',
+        prompt: 'bad tier',
+        serviceTier,
+        spawnFn: spawnFake
+      }),
+      { code: 'invalid-service-tier' }
+    );
+  }
+  assert.equal(seenArgv.length, 3);
 });

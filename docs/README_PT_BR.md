@@ -224,6 +224,36 @@ Cada opção entra em vigor imediatamente em **Powertools -> Configurações** e
 
 ## Registro de alterações
 
+### v2.19.12
+
+**Correcoes e observabilidade somente leitura**
+- `accounts` Absorve PR #296: alinha a conta ativa com `capabilities().email`, preserva e exibe alertas inline de `credentialMismatch` e corrige a recuperacao de troca no POSIX
+- `progress` Adiciona classificacao estritamente somente leitura para quedas de stream (`stream idle timeout` / `unexpected EOF`) e aviso discreto apos 90s sem saida, sem interferir no Antigravity (#297)
+- `ui` Absorve e reforca PR #236: corrige estouro de viewport em janelas sem borda no Linux X11 (com protecao para zoom-out), sem impacto no Windows ou macOS
+
+### v2.19.11
+
+**Polimento de UX e correcoes**
+- `outline` Mantem o navegador nativo do Antigravity via CSS quando oculto por `.invisible` em telas estreitas ou divididas (com espacamento esquerdo limpo) e redesenha o indice alternativo em tracos finos nativos (#280)
+- `subagent` Corrige opcoes duplicadas e fixas de `service_tier` do Codex: le estritamente os `serviceTiers` reais da Codex CLI (`Fast` / `Ultrafast`), oculta a linha para modelos sem niveis e limpa valores antigos ao trocar de modelo (PR #295)
+
+### v2.19.10
+
+**Novidades**
+- `subagent` Adiciona e reforça a configuração `service_tier` (nível de velocidade) do Codex e a substituição via MCP, com localização nos 13 idiomas da interface (PR #295)
+
+**Correções e confiabilidade**
+- `proxy` Oferece suporte a roteamento de proxy `http://` remoto, adiciona fallback em cache para o proxy do sistema operacional em `createProxyFetcher` e injeta variáveis de ambiente de proxy nos processos filhos do Codex (#291)
+- `updates` Aplica um TTL curto de nova tentativa de 15 minutos para resultados de atualização `!canInstall` e recorre a uma sonda `GET` com `Range: bytes=0-0` quando sondas `HEAD` de ativos são rejeitadas (#283)
+- `outline` Assume o controle de sumários de conversa nativos ocultos (`invisible`) em layouts estreitos e de painel direito com rastreamento via `MutationObserver` e `ResizeObserver` (#280)
+- `composer` Exclui atividades exclusivas de perguntas secundárias `/btw` do feixe de trabalho do compositor principal, mantendo intactos o brilho dos subagentes reais e o rastreamento na barra lateral (#289)
+
+### v2.19.9
+
+**Novidades**
+- `composer` Aprimora os popovers de contexto e estatísticas da sessão: subcategorias expansíveis no contexto (com `skills` sem duplicação e rateio exato), barra de detalhes fixa sem saltos sob o sparkline (saída, TTFT, tentativas e selo Fluxo / Ponta a ponta), tooltips de quantis TTFT (`Último | P50 | P90 | Média`) e economia estimada de cache, contagem de tentativas automáticas com resumo de erros e detalhamento por modelo recolhido por padrão em sessões multimodelo (#264)
+- `overview` Adiciona filtragem cruzada, detalhamento rápido e distribuição compacta em 2 cartões: clique em projetos, modelos ou dispositivos para filtrar a visão geral com chips removíveis e limpeza automática de filtros inválidos, navegue em um clique de projetos, modelos e erros para Solicitações / Erros, mantenha filtros e estado de visualização ao alternar abas na página completa e no painel rápido, exiba tooltips de TTFT `P50 / P90` e composição de tokens na tabela de modelos, divida a distribuição de uso e por dispositivo em cartões lado a lado de Tokens / Custos e mostre dicas de cobertura de preços e origem do ciclo semanal fora do pool compartilhado (#275)
+
 ### v2.19.8
 
 **Novidades**

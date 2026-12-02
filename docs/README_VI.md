@@ -229,6 +229,36 @@ Mọi thiết lập áp dụng trực tiếp trong **Powertools -> Cài đặt**
 <a id="lich-su-phien-ban"></a>
 ## Lịch sử phiên bản
 
+### v2.19.12
+
+**Sua loi va quan sat chi doc**
+- `accounts` Tich hop PR #296: dong bo tai khoan dang hoat dong theo `capabilities().email`, giu va hien thi canh bao `credentialMismatch`, sua khoi phuc chuyen tai khoan tren POSIX
+- `progress` Bo sung phan loai dut luong (`stream idle timeout` / `unexpected EOF`) va canh bao im lang > 90 giay thuan chi doc, khong can thiep thuc thi goc (#297)
+- `ui` Tich hop va cung co PR #236: khac phuc tran viewport cua so khong vien Linux X11 (co bao ve thu nho zoom-out), khong anh huong Windows va macOS
+
+### v2.19.11
+
+**Tinh chinh giao dien va sua loi**
+- `outline` Giu nguyen thanh muc luc goc cua Antigravity bang CSS khi bi an boi `.invisible` o man hinh hep/chia doi (kem le trai gon gang) va thiet ke lai muc luc du phong thanh cac vach ngang manh (#280)
+- `subagent` Sua loi trung lap va preset cung cua `service_tier` Codex: chi doc dung `serviceTiers` thuc tu Codex CLI (`Fast` / `Ultrafast`), an dong khi mo hinh khong ho tro va tu xoa gia tri cu khi doi mo hinh (PR #295)
+
+### v2.19.10
+
+**Tính năng mới**
+- `subagent` Bổ sung và gia cố tùy chọn `service_tier` (mức tốc độ) của Codex cùng tham số ghi đè qua MCP, bản địa hóa đầy đủ cho cả 13 ngôn ngữ giao diện (PR #295)
+
+**Sửa lỗi và độ tin cậy**
+- `proxy` Hỗ trợ định tuyến proxy `http://` từ xa, bổ sung cơ chế dự phòng proxy hệ thống có bộ nhớ đệm trong `createProxyFetcher` và truyền biến môi trường proxy vào tiến trình con Codex (#291)
+- `updates` Áp dụng TTL thử lại ngắn 15 phút cho kết quả cập nhật `!canInstall` và tự động chuyển sang thăm dò `GET` với `Range: bytes=0-0` khi yêu cầu `HEAD` kiểm tra tệp bị từ chối (#283)
+- `outline` Tiếp quản dàn ý hội thoại gốc bị ẩn (`invisible`) trên bố cục hẹp hoặc khung bên phải kèm theo dõi bằng `MutationObserver` và `ResizeObserver` (#280)
+- `composer` Loại trừ hoạt động chỉ có câu hỏi phụ `/btw` khỏi tia hoạt động của ô nhập chính, đồng thời giữ nguyên hiệu ứng sáng cho tác nhân phụ thực và theo dõi trên thanh bên (#289)
+
+### v2.19.9
+
+**Tính năng mới**
+- `composer` Nâng cấp hộp thông tin ngữ cảnh và thống kê phiên: bổ sung danh mục con có thể thu gọn/mở rộng trong ngữ cảnh (khử trùng lặp `skills` và phân bổ số liệu chính xác), thanh chi tiết cố định không nhảy bố cục bên dưới biểu đồ tốc độ (đầu ra, TTFT, thử lại và nhãn Truyền phát / Toàn phần), chú giải phân vị TTFT (`Gần nhất | P50 | P90 | TB`) và ước tính tiết kiệm bộ nhớ đệm, bộ đếm tự động thử lại kèm tóm tắt lỗi, cùng phần phân bổ theo mô hình mặc định thu gọn cho phiên nhiều mô hình (#264)
+- `overview` Bổ sung lọc chéo, đi sâu một chạm và bố cục phân bổ 2 thẻ gọn gàng: nhấp vào dự án, mô hình hoặc thiết bị để lọc chéo Tổng quan kèm thẻ lọc có thể đóng và tự động xóa bộ lọc lỗi thời, đi sâu một chạm từ dự án, mô hình và lỗi sang Yêu cầu / Lỗi, giữ nguyên bộ lọc và trạng thái xem Tổng quan khi chuyển tab trên cả trang đầy đủ và cửa sổ nhanh, hiển thị chú giải TTFT `P50 / P90` và cơ cấu token trong bảng thống kê mô hình, tách phân bổ sử dụng và thiết bị thành 2 thẻ Token / Chi phí đặt cạnh nhau, cùng gợi ý tỷ lệ yêu cầu đã định giá và ghi chú chu kỳ tuần khi tắt gộp hạn mức dùng chung (#275)
+
 ### v2.19.8
 
 **Tính năng mới**

@@ -274,6 +274,36 @@ The extensions listed below are maintained and distributed independently by comm
 
 ## Changelog
 
+### v2.19.12
+
+**Bug Fixes & Read-Only Observability**
+- `accounts` Absorb PR #296: align `Quotas`, `AccountSwitcher`, `QuickPopover`, and refresh actions with live `capabilities().email`, preserve and surface inline `credentialMismatch` warning banners across edits/refreshes, and fix POSIX switch recovery when an external CLI overwrites credentials
+- `progress` Add strictly read-only stream-stall attribution and silence hint with zero interference to Antigravity execution (#297): classify `stream idle timeout` and `stream reading error: unexpected EOF` as `Stream stall` in the Errors table and retry tooltip, and surface a subtle amber hint in Overview Progress after 90s of continuous zero-output silence
+- `ui` Absorb and harden PR #236: clamp overflowing Linux X11 frameless window and Base UI viewport bounds (with zoom-out guard) so the bottom Settings button, composer footer, and portaled submenus stay visible; zero effect on Windows and macOS
+
+### v2.19.11
+
+**UX Polish & Bug Fixes**
+- `outline` Preserve Antigravity's genuine native conversation navigator via CSS when hidden by `.invisible` in narrow/split views (with clean left gutter reserve) instead of overlaying dots over text, and redesign the fallback outline to native hairline ticks with edge fade (#280)
+- `subagent` Fix duplicate and hardcoded Codex `service_tier` options: strictly read real `serviceTiers` from Codex CLI (skipping deprecated `additionalSpeedTiers` aliases and hardcoded presets), display clean tier names (`Fast` / `Ultrafast`), hide the row for models without speed tiers, and auto-clear stale tiers on model switch (PR #295)
+
+### v2.19.10
+
+**Features**
+- `subagent` Add and harden the Codex `service_tier` (speed tier) setting and MCP override with full 13-language localization (PR #295)
+
+**Bug Fixes & Reliability**
+- `proxy` Support remote `http://` proxy routing, add cached OS system-proxy fallback in `createProxyFetcher`, and inject proxy environment variables into Codex child processes (#291)
+- `updates` Use a 15-minute short retry TTL for `!canInstall` update results and fall back to a `Range: bytes=0-0` `GET` probe when `HEAD` asset probes are rejected (#283)
+- `outline` Take over hidden (`invisible`) native conversation outlines on narrow and right-pane layouts with `MutationObserver` / `ResizeObserver` tracking (#280)
+- `composer` Exclude `/btw` side-question-only activity from the main composer working beam while keeping real subagent glow and sidebar tracking intact (#289)
+
+### v2.19.9
+
+**Features**
+- `composer` Enhance context and session-stats popovers: add expandable context category children (with `skills` deduplicated and apportioned accurately), a persistent zero-jump sparkline detail strip (output, TTFT, retries, and Stream / End-to-end badge), `Last | P50 | P90 | Avg` TTFT quantile tooltips, estimated cache-savings tooltips on Cache hit and API reference cost, automatic retry counts with error summaries, and a collapsed-by-default multi-model breakdown under More statistics (#264)
+- `overview` Add cross-filtering, drill-down, and compact 2-card distributions: click projects, models, or devices to cross-filter Overview with dismissible filter chips and stale-filter cleanup, drill down in one click from projects, models, and errors into Requests / Errors, persist Overview filter and view state across tab switches in both the full page and quick popover, show `P50 / P90` TTFT and token-breakdown tooltips in the Model statistics table, split Usage and Device distributions into side-by-side Token / Cost cards, and surface unpriced request coverage hints and non-shared-pool weekly window notes (#275)
+
 ### v2.19.8
 
 **Features**

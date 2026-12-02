@@ -224,6 +224,36 @@ Alle Einstellungen greifen sofort unter **Powertools -> Einstellungen** und werd
 
 ## Changelog
 
+### v2.19.12
+
+**Fehlerbehebungen und Nur-Lese-Beobachtbarkeit**
+- `accounts` Uebernimmt PR #296: richtet aktives Konto an `capabilities().email` aus, zeigt `credentialMismatch`-Warnungen dauerhaft inline an und behebt die POSIX-Kontowiederherstellung nach externen Schluesselaenderungen
+- `progress` Fuegt eine reine Nur-Lese-Erkennung fuer Stream-Abbrueche (`stream idle timeout` / `unexpected EOF`) sowie einen dezenten 90s-Stille-Hinweis ohne Eingriff in Antigravity hinzu (#297)
+- `ui` Uebernimmt und haertet PR #236: begrenzt ueberlaufende Linux-X11-Viewport-Masse (mit Zoom-Out-Schutz), damit untere Leisten und Popover sichtbar bleiben; ohne Auswirkung auf Windows/macOS
+
+### v2.19.11
+
+**UX-Feinschliff & Fehlerbehebungen**
+- `outline` Nativen Antigravity-Navigator bei `.invisible` in schmalen/geteilten Ansichten per CSS sichtbar halten (mit sauberem linken Abstand) und die Fallback-Gliederung als feine native Querstriche neu gestalten (#280)
+- `subagent` Doppelte und hartcodierte Codex-`service_tier`-Optionen behoben: liest ausschliesslich echte `serviceTiers` aus der Codex CLI (`Fast` / `Ultrafast`), blendet Modelle ohne Geschwindigkeitsstufen aus und loescht veraltete Stufen beim Modellwechsel (PR #295)
+
+### v2.19.10
+
+**Neue Funktionen**
+- `subagent` Ergänzt und härtet die Codex-Einstellung `service_tier` (Geschwindigkeitsstufe) sowie die MCP-Überschreibung mit vollständiger Lokalisierung in allen 13 Sprachen (PR #295)
+
+**Fehlerbehebungen und Zuverlässigkeit**
+- `proxy` Unterstützt Remote-`http://`-Proxy-Routing, ergänzt einen zwischengespeicherten OS-Systemproxy-Fallback in `createProxyFetcher` und injiziert Proxy-Umgebungsvariablen in Codex-Kindprozesse (#291)
+- `updates` Verwendet eine kurze 15-Minuten-Wiederholungs-TTL für `!canInstall`-Update-Ergebnisse und fällt bei abgelehnten `HEAD`-Asset-Prüfungen auf ein `GET` mit `Range: bytes=0-0` zurück (#283)
+- `outline` Übernimmt ausgeblendete (`invisible`) native Gesprächsgliederungen in schmalen und rechten Seitenleisten-Layouts mit `MutationObserver`- und `ResizeObserver`-Verfolgung (#280)
+- `composer` Schließt reine `/btw`-Nebenfragen-Aktivität vom Arbeitsstrahl des Haupteingabefelds aus, während das Leuchten echter Subagenten und die Seitenleisten-Verfolgung erhalten bleiben (#289)
+
+### v2.19.9
+
+**Neue Funktionen**
+- `composer` Kontext- und Sitzungsstatistik-Popovers erweitert: aufklappbare Unterkategorien im Kontext (mit deduplizierten `skills` und exakter Aufteilung), dauerhafte Detailleiste ohne Layoutsprung unter dem Sparkline (Ausgabe, TTFT, Wiederholungen, Streaming-/Gesamt-Badge), TTFT-Quantil-Tooltips (`Letzte | P50 | P90 | Durchschn.`), geschätzte Cache-Ersparnis im Tooltip, automatische Wiederholungen mit Fehlerübersicht sowie standardmäßig eingeklappte Modellverteilung bei Sitzungen mit mehreren Modellen (#264)
+- `overview` Kreuzfilterung, Drill-down und kompakte 2-Karten-Verteilung ergänzt: Klick-Filterung nach Projekt, Modell oder Gerät mit schließbaren Filter-Chips und automatischer Bereinigung veralteter Filter, Ein-Klick-Sprung aus Projekten, Modellen und Fehlern in Anfragen / Fehler, Beibehaltung von Filter- und Ansichtsstatus beim Tab-Wechsel auf Vollseite und Schnell-Popover, `P50 / P90` TTFT- und Token-Aufschlüsselung im Modelltabellen-Tooltip, nebeneinander aufgeteilte Token-/Kostenkarten für Nutzung und Geräte sowie Hinweise zu bepreisten Anfragen und Wochenzyklus bei deaktiviertem gemeinsamem Pool (#275)
+
 ### v2.19.8
 
 **Neue Funktionen**

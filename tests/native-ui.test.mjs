@@ -13597,3 +13597,1013 @@ test('Composer telemetry polish: <0.1% label, logarithmic SpeedIcon dial, thinki
 
   p.context.__agyPowertools.dispose();
 });
+
+test('Issue #264 composer popovers: context children accordion, TTFT quantiles, sparkline details, retries, cache savings, and multi-model breakdown', async () => {
+  const p = page(true);
+  p.context.location.pathname = '/c/conv-264';
+  const flexParent = { children: [], style: {}, append() {}, insertBefore() {} };
+  const card = { dataset: {}, querySelector: () => null };
+  const model = {
+    isConnected: true,
+    parentElement: flexParent,
+    nextSibling: null,
+    closest: sel => (sel === '.surface-composer-card' ? card : null)
+  };
+  p.document.querySelectorAll = sel => (sel === '[data-testid="model-selector-trigger"]' ? [model] : []);
+  p.context.getComputedStyle = () => ({ display: 'flex' });
+
+  const stateStores = new Map();
+  let activeSlot = 'root';
+  let hookIdx = 0;
+  let idSeq = 0;
+  let lastRingEl = null;
+  p.context.React = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat() }),
+    Fragment: 'fragment',
+    useEffect() {},
+    useId: () => `:r${++idSeq}:`,
+    useRef: init => ({ current: init }),
+    useState: init => {
+      if (!stateStores.has(activeSlot)) stateStores.set(activeSlot, []);
+      const arr = stateStores.get(activeSlot);
+      const i = hookIdx++;
+      if (!(i in arr)) arr[i] = typeof init === 'function' ? init() : init;
+      return [arr[i], v => { arr[i] = typeof v === 'function' ? v(arr[i]) : v; }];
+    },
+    useSyncExternalStore: (_, getSnap) => getSnap()
+  };
+  p.context.HC = ({ children }) => ({ type: 'HC', props: {}, children });
+  p.context.IC = ({ children }) => ({ type: 'IC', props: {}, children });
+  p.context.JC = props => ({ type: 'JC', props, children: props.children || [] });
+  p.context.Uy = props => ({ type: 'Uy', props, children: props.children || [] });
+  p.context.k0 = props => ({ type: 'k0', props, children: props.children || [] });
+  p.context.ReactDOM = {
+    createRoot(mount) {
+      return {
+        render(tree) { if (mount.dataset?.agyPowertoolsRoot === 'ring') lastRingEl = tree; },
+        unmount() {}
+      };
+    }
+  };
+  p.context.__agyNativeAdapter.wrap = el => el;
+  p.context.__agyNativeAdapter.installPage = () => true;
+  p.context.__agyNativeAdapter.composerCascadeId = () => 'conv-264';
+  p.context.__agyFxRates = { CNY: 7.2 };
+  p.context.__agyFxRate = 7.2;
+
+  const baseTs = Date.UTC(2026, 10, 28, 12, 0, 0);
+  const richState = {
+    conversationId: 'conv-264',
+    modelName: 'Gemini 4 Neon (High)',
+    costUsd: 0.45,
+    cacheSavingsUsd: 1.5,
+    modelBreakdown: [
+      { id: 'gemini-4-neon', modelName: 'Gemini 4 Neon (High)', shortName: 'Neon', requestCount: 3, totalTokens: 180000, avgTps: 112.4, costUsd: 0.35 },
+      { id: 'gemini-4-hydrogen', modelName: 'Gemini 4 Hydrogen (High)', shortName: 'Hydrogen', requestCount: 2, totalTokens: 64000, avgTps: 168.0, costUsd: 0.1 }
+    ],
+    contextWindow: {
+      usedTokens: 120000,
+      maxTokens: 256000,
+      usedPercent: 46.9,
+      inputTokens: 8000,
+      cacheReadTokens: 112000,
+      compactedPending: false,
+      compactions: 0,
+      categories: [
+        { key: 'chat', label: 'Chat Messages', tokens: 80000, percent: 31.3, children: [] },
+        {
+          key: 'tools',
+          label: 'Tools',
+          tokens: 25000,
+          percent: 9.8,
+          children: [
+            { label: 'builtin_tools', tokens: 15000, reportedTokens: 15000, percent: 5.9 },
+            { label: 'mcp_github', tokens: 10000, reportedTokens: 10000, percent: 3.9 }
+          ]
+        },
+        {
+          key: 'system',
+          label: 'System Prompt',
+          tokens: 10000,
+          percent: 3.9,
+          children: [{ label: 'System Prompt', tokens: 10000, percent: 3.9 }]
+        },
+        { key: 'skills', label: 'Skills', tokens: 5000, percent: 2.0 },
+        { key: 'free', label: '剩余空间', tokens: 136000, percent: 53.1 }
+      ],
+      models: []
+    },
+    telemetry: {
+      turnCount: 3,
+      stepCount: 12,
+      totalTokens: 244000,
+      requestCount: 5,
+      errorCount: 0,
+      toolCount: 4,
+      tps: 128.5,
+      peakTps: 175.0,
+      latestTps: 168.0,
+      cacheHitPercent: 93.3,
+      inputTokens: 16000,
+      cacheReadTokens: 224000,
+      outputTokens: 4000,
+      thinkingTokens: 1200,
+      modelTimeMs: 9200,
+      toolTimeMs: 1400,
+      avgTtftMs: 520,
+      p50TtftMs: 410,
+      p90TtftMs: 1350,
+      lastTtftMs: 310
+    },
+    progress: { status: 'complete', toolCount: 4, recentActivity: [], tasks: [] },
+    turns: [{ turnNumber: 1, status: 'complete' }],
+    requests: [
+      {
+        id: 'r1', model: 'Gemini 4 Neon (High)', timestampMs: baseTs + 1000,
+        tps: 110, outputTokens: 1200, thinkingTokens: 400, ttftMs: 410,
+        tpsMode: 'stream', inputTokens: 2000, cacheReadTokens: 38000,
+        retries: 2, retryErrors: ['HTTP 429 rate limit', 'HTTP 503 unavailable']
+      },
+      {
+        id: 'r2', model: 'Gemini 4 Hydrogen (High)', timestampMs: baseTs + 2000,
+        tps: 168, outputTokens: 600, thinkingTokens: 0, ttftMs: 1350,
+        tpsMode: 'whole', inputTokens: 1000, cacheReadTokens: 19000,
+        retries: 0, retryErrors: []
+      }
+    ],
+    errors: []
+  };
+
+  let currentSettings = { enabled: true, contextRing: true, speedStats: true, language: 'zh-CN', currency: 'USD' };
+  let envRef = null;
+  p.context.__agyPanels = value => { envRef = value; return { Page: () => null, Sidebar: () => null, dispose() {} }; };
+  p.context.__agyPowertoolsHost = raw => {
+    const req = JSON.parse(raw);
+    queueMicrotask(() => {
+      if (req.method === 'settings.get') {
+        p.context.__agyPowertoolsReceive(req.id, { ...currentSettings });
+      } else if (req.method === 'settings.set') {
+        currentSettings = { ...currentSettings, ...req.settings };
+        p.context.__agyPowertoolsReceive(req.id, { ...currentSettings });
+      } else if (req.method === 'state') {
+        p.context.__agyPowertoolsReceive(req.id, JSON.parse(JSON.stringify(richState)));
+      } else {
+        p.context.__agyPowertoolsReceive(req.id, { ok: true });
+      }
+    });
+  };
+  p.context.__agyInitialSettings = { ...currentSettings };
+  vm.runInContext(source, p.context);
+  await new Promise(r => setTimeout(r, 30));
+
+  const expand = node => {
+    if (!node || typeof node !== 'object') return node;
+    if (Array.isArray(node)) return node.map(expand);
+    if (typeof node.type === 'function') return expand(node.type({ ...(node.props || {}), children: node.children }));
+    return { ...node, children: (Array.isArray(node.children) ? node.children : [node.children]).map(expand) };
+  };
+  const findAll = (node, pred, acc = []) => {
+    if (!node || typeof node !== 'object') return acc;
+    if (Array.isArray(node)) { for (const c of node) findAll(c, pred, acc); return acc; }
+    if (pred(node)) acc.push(node);
+    findAll(node.children, pred, acc);
+    return acc;
+  };
+  const collectText = node => {
+    if (typeof node === 'string' || typeof node === 'number') return String(node);
+    if (!node || typeof node !== 'object') return '';
+    if (Array.isArray(node)) return node.map(collectText).join(' ');
+    return collectText(node.children);
+  };
+  const collectTips = (node, acc = []) => {
+    if (!node || typeof node !== 'object') return acc;
+    if (Array.isArray(node)) { for (const c of node) collectTips(c, acc); return acc; }
+    if (typeof node.props?.['data-pt-tip'] === 'string') acc.push(node.props['data-pt-tip']);
+    collectTips(node.children, acc);
+    return acc;
+  };
+  const renderSlot = (slot, el) => { activeSlot = slot; hookIdx = 0; return expand(el); };
+  const forbiddenDot = /[\u00b7\u2022\u2027\u30fb]/u;
+
+  assert.ok(lastRingEl);
+  activeSlot = 'ring';
+  hookIdx = 0;
+  const ringTree = lastRingEl.type(lastRingEl.props);
+  const ctxDetailsEl = findAll(ringTree, n => n.props?.['data-testid'] === 'agy-context-popup')[0].children[0];
+  const statsDetailsEl = findAll(ringTree, n => n.props?.['data-testid'] === 'agy-stats-popup')[0].children[0];
+
+  // 1. ContextDetails accordion expand/collapse + non-expandable rows
+  let ctxTree = renderSlot('ctx-264', ctxDetailsEl);
+  const toolsRow = findAll(ctxTree, n => n.props?.['data-testid'] === 'agy-ctx-row-tools')[0];
+  const chatRow = findAll(ctxTree, n => n.props?.['data-testid'] === 'agy-ctx-row-chat')[0];
+  const sysRow = findAll(ctxTree, n => n.props?.['data-testid'] === 'agy-ctx-row-system')[0];
+  const freeRow = findAll(ctxTree, n => n.props?.['data-testid'] === 'agy-ctx-row-free')[0];
+  assert.equal(toolsRow.type, 'button');
+  assert.equal(toolsRow.props['aria-expanded'], false);
+  assert.equal(findAll(ctxTree, n => n.props?.['data-testid'] === 'agy-ctx-children-tools').length, 0);
+  // Empty children, trivial 1-child self-duplicate, and free space stay non-expandable divs
+  assert.equal(chatRow.type, 'div');
+  assert.equal(chatRow.props['aria-expanded'], undefined);
+  assert.equal(sysRow.type, 'div');
+  assert.equal(sysRow.props['aria-expanded'], undefined);
+  assert.equal(freeRow.type, 'div');
+
+  // Click to expand tools children
+  toolsRow.props.onClick();
+  ctxTree = renderSlot('ctx-264', ctxDetailsEl);
+  assert.equal(findAll(ctxTree, n => n.props?.['data-testid'] === 'agy-ctx-row-tools')[0].props['aria-expanded'], true);
+  const toolsChildren = findAll(ctxTree, n => n.props?.['data-testid'] === 'agy-ctx-children-tools')[0];
+  assert.ok(toolsChildren);
+  const toolsChildText = collectText(toolsChildren);
+  assert.ok(toolsChildText.includes('builtin_tools') && toolsChildText.includes('15.0k') && toolsChildText.includes('5.9%'));
+  assert.ok(toolsChildText.includes('mcp_github') && toolsChildText.includes('10.0k') && toolsChildText.includes('3.9%'));
+  assert.equal(forbiddenDot.test(collectText(ctxTree)), false);
+
+  // Click again to collapse
+  findAll(ctxTree, n => n.props?.['data-testid'] === 'agy-ctx-row-tools')[0].props.onClick();
+  ctxTree = renderSlot('ctx-264', ctxDetailsEl);
+  assert.equal(findAll(ctxTree, n => n.props?.['data-testid'] === 'agy-ctx-row-tools')[0].props['aria-expanded'], false);
+  assert.equal(findAll(ctxTree, n => n.props?.['data-testid'] === 'agy-ctx-children-tools').length, 0);
+
+  // 2. SessionStatsDetails: clean single-row TTFT & cache tooltips (no protruding sub-rows), retries, flat single-line multi-model breakdown, zero-jump sparkline detail bar
+  let statsTree = renderSlot('stats-264', statsDetailsEl);
+  const ttftRow = findAll(statsTree, n => n.props?.['data-testid'] === 'agy-stats-ttft-row')[0];
+  assert.ok(ttftRow);
+  assert.equal(findAll(statsTree, n => n.props?.['data-testid'] === 'agy-stats-ttft-dist').length, 0);
+  assert.equal(ttftRow.props['data-pt-tip'], '最近 310ms | P50 410ms | P90 1.4秒 | 均值 520ms');
+
+  // Cache savings surfaced cleanly in tooltips (no protruding sub-row under Cache hit)
+  const costRow = findAll(statsTree, n => n.props?.['data-testid'] === 'agy-stats-cost-row')[0];
+  const cacheRow = findAll(statsTree, n => n.props?.['data-testid'] === 'agy-stats-cache-row')[0];
+  assert.equal(findAll(statsTree, n => n.props?.['data-testid'] === 'agy-stats-cache-savings').length, 0);
+  assert.ok(costRow.props['data-pt-tip'].includes('缓存预估节省') && costRow.props['data-pt-tip'].includes('$1.50'));
+  assert.ok(cacheRow.props['data-pt-tip'].includes('缓存预估节省') && cacheRow.props['data-pt-tip'].includes('$1.50'));
+
+  // Auto retries (>0 shown with latest error tooltip)
+  const retriesRow = findAll(statsTree, n => n.props?.['data-testid'] === 'agy-stats-retries-row')[0];
+  assert.ok(retriesRow);
+  assert.ok(collectText(retriesRow).includes('自动重试') && collectText(retriesRow).includes('2'));
+  assert.ok(retriesRow.props['data-pt-tip'].includes('HTTP 503 unavailable'));
+  assert.ok(retriesRow.props['data-pt-tip'].includes('HTTP 429 rate limit'));
+
+  // Multi-model collapsible section: collapsed by default, expands into clean single-line rows with full details in tooltip
+  const modelsToggle = findAll(statsTree, n => n.props?.['data-testid'] === 'agy-stats-models-toggle')[0];
+  assert.ok(modelsToggle);
+  assert.equal(modelsToggle.props['aria-expanded'], false);
+  assert.equal(findAll(statsTree, n => n.props?.['data-testid'] === 'agy-stats-models-list').length, 0);
+  modelsToggle.props.onClick();
+  statsTree = renderSlot('stats-264', statsDetailsEl);
+  assert.equal(findAll(statsTree, n => n.props?.['data-testid'] === 'agy-stats-models-toggle')[0].props['aria-expanded'], true);
+  const modelsList = findAll(statsTree, n => n.props?.['data-testid'] === 'agy-stats-models-list')[0];
+  const modelsText = collectText(modelsList);
+  assert.ok(modelsText.includes('Neon') && modelsText.includes('$0.35'));
+  assert.ok(modelsText.includes('Hydrogen') && modelsText.includes('$0.10'));
+  const neonRow = findAll(modelsList, n => n.props?.['data-testid'] === 'agy-stats-model-row-gemini-4-neon')[0];
+  assert.ok(neonRow.props['data-pt-tip'].includes('3 次请求') && neonRow.props['data-pt-tip'].includes('180.0k') && neonRow.props['data-pt-tip'].includes('112.4 tok/s'));
+  const hydroRow = findAll(modelsList, n => n.props?.['data-testid'] === 'agy-stats-model-row-gemini-4-hydrogen')[0];
+  assert.ok(hydroRow.props['data-pt-tip'].includes('2 次请求') && hydroRow.props['data-pt-tip'].includes('64.0k') && hydroRow.props['data-pt-tip'].includes('168 tok/s'));
+
+  // Sparkline detail bar is ALWAYS mounted (idle shows latest point #2 -> zero height jump!) with output+TTFT on left and mode+retries on right
+  const idleDetail = findAll(statsTree, n => n.props?.['data-testid'] === 'agy-spark-detail')[0];
+  assert.ok(idleDetail);
+  assert.equal(idleDetail.props['data-active'], undefined);
+  assert.equal(collectText(findAll(idleDetail, n => n.props?.['data-testid'] === 'agy-spark-detail-output')[0]), '输出 600');
+  assert.equal(collectText(findAll(idleDetail, n => n.props?.['data-testid'] === 'agy-spark-detail-ttft')[0]), 'TTFT 1.4秒');
+  assert.equal(collectText(findAll(idleDetail, n => n.props?.['data-testid'] === 'agy-spark-detail-mode')[0]), '整包');
+
+  // Hover point #1 (stream, ttft 410ms, output 1.2k, retries 2) updates in-place with left/right split
+  const sparkSvg = findAll(statsTree, n => n.props?.['data-testid'] === 'agy-spark-svg')[0];
+  sparkSvg.props.onMouseMove({ clientX: 5, currentTarget: { getBoundingClientRect: () => ({ left: 0, width: 244 }) } });
+  statsTree = renderSlot('stats-264', statsDetailsEl);
+  const detail1 = findAll(statsTree, n => n.props?.['data-testid'] === 'agy-spark-detail')[0];
+  assert.ok(detail1);
+  assert.equal(detail1.props['data-active'], 'true');
+  const detail1Left = findAll(detail1, n => n.props?.['data-testid'] === 'agy-spark-detail-left')[0];
+  const detail1Right = findAll(detail1, n => n.props?.['data-testid'] === 'agy-spark-detail-right')[0];
+  assert.ok(detail1Left && detail1Right);
+  assert.equal(collectText(findAll(detail1Left, n => n.props?.['data-testid'] === 'agy-spark-detail-output')[0]), '输出 1.2k');
+  assert.equal(collectText(findAll(detail1Left, n => n.props?.['data-testid'] === 'agy-spark-detail-ttft')[0]), 'TTFT 410ms');
+  assert.equal(collectText(findAll(detail1Right, n => n.props?.['data-testid'] === 'agy-spark-detail-mode')[0]), '流式');
+  assert.equal(collectText(findAll(detail1Right, n => n.props?.['data-testid'] === 'agy-spark-detail-retries')[0]), '重试 2');
+  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(JSON.stringify(findAll(statsTree, n => n.props?.['data-testid'] === 'agy-throughput-sparkline')[0])), false);
+
+  findAll(statsTree, n => n.props?.['data-testid'] === 'agy-spark-svg')[0].props.onMouseMove({ clientX: 244, currentTarget: { getBoundingClientRect: () => ({ left: 0, width: 244 }) } });
+  statsTree = renderSlot('stats-264', statsDetailsEl);
+  const detail2 = findAll(statsTree, n => n.props?.['data-testid'] === 'agy-spark-detail')[0];
+  assert.equal(collectText(findAll(detail2, n => n.props?.['data-testid'] === 'agy-spark-detail-output')[0]), '输出 600');
+  assert.equal(collectText(findAll(detail2, n => n.props?.['data-testid'] === 'agy-spark-detail-ttft')[0]), 'TTFT 1.4秒');
+  assert.equal(collectText(findAll(detail2, n => n.props?.['data-testid'] === 'agy-spark-detail-mode')[0]), '整包');
+  assert.equal(findAll(detail2, n => n.props?.['data-testid'] === 'agy-spark-detail-retries').length, 0);
+
+  // Zero forbidden middle dots across all rendered text and tooltips
+  assert.equal(forbiddenDot.test(collectText(statsTree)), false);
+  for (const tip of collectTips(statsTree)) assert.equal(forbiddenDot.test(tip), false, `Forbidden dot in tooltip: ${tip}`);
+
+  // Mouse leave stays mounted with latest point (no layout bounce) and clears active highlight
+  findAll(statsTree, n => n.props?.['data-testid'] === 'agy-spark-svg')[0].props.onMouseLeave();
+  statsTree = renderSlot('stats-264', statsDetailsEl);
+  const detailAfterLeave = findAll(statsTree, n => n.props?.['data-testid'] === 'agy-spark-detail')[0];
+  assert.ok(detailAfterLeave);
+  assert.equal(detailAfterLeave.props['data-active'], undefined);
+  assert.equal(collectText(findAll(detailAfterLeave, n => n.props?.['data-testid'] === 'agy-spark-detail-output')[0]), '输出 600');
+
+  // 3. Switch currency to CNY (rate 7.2) + English language: cache savings tooltip & model costs reformat to CNY and English labels render cleanly
+  await envRef.change({ currency: 'CNY', language: 'en' });
+  await new Promise(r => setTimeout(r, 20));
+  statsTree = renderSlot('stats-264', statsDetailsEl);
+  const enCacheTip = findAll(statsTree, n => n.props?.['data-testid'] === 'agy-stats-cache-row')[0].props['data-pt-tip'];
+  assert.ok(enCacheTip.includes('Est. cache savings') && enCacheTip.includes('¥10.80'));
+  assert.equal(findAll(statsTree, n => n.props?.['data-testid'] === 'agy-stats-ttft-row')[0].props['data-pt-tip'], 'Last 310ms | P50 410ms | P90 1.4s | Avg 520ms');
+  assert.ok(collectText(findAll(statsTree, n => n.props?.['data-testid'] === 'agy-stats-models-list')[0]).includes('¥2.52'));
+
+  // 4. Single-model, zero-retry, zero-savings, partial/NaN TTFT edge cases stay clean and uncluttered
+  const cleanState = {
+    conversationId: 'conv-264-clean',
+    modelName: 'Gemini 4 Neon (High)',
+    costUsd: 0.12,
+    cacheSavingsUsd: 0,
+    modelBreakdown: [],
+    contextWindow: { usedTokens: 1000, maxTokens: 100000, usedPercent: 1, categories: [] },
+    telemetry: {
+      turnCount: 1, stepCount: 2, totalTokens: 1500, requestCount: 1, errorCount: 0, toolCount: 0,
+      tps: 100, peakTps: 100, latestTps: 100, cacheHitPercent: 0,
+      inputTokens: 1000, cacheReadTokens: 0, outputTokens: 500, thinkingTokens: 0,
+      modelTimeMs: 5000, toolTimeMs: null,
+      avgTtftMs: 420, p50TtftMs: Number.NaN, p90TtftMs: 900, lastTtftMs: null
+    },
+    requests: [{ id: 's1', model: 'Gemini 4 Neon (High)', timestampMs: baseTs, tps: 100, outputTokens: 500, retries: 0, retryErrors: [] }],
+    errors: []
+  };
+  const cleanTree = renderSlot('stats-264-clean', { ...statsDetailsEl, props: { data: cleanState } });
+  assert.equal(findAll(cleanTree, n => n.props?.['data-testid'] === 'agy-stats-retries-row').length, 0);
+  assert.equal(findAll(cleanTree, n => n.props?.['data-testid'] === 'agy-stats-cache-savings').length, 0);
+  assert.equal(findAll(cleanTree, n => n.props?.['data-testid'] === 'agy-stats-models-section').length, 0);
+  assert.equal(findAll(cleanTree, n => n.props?.['data-testid'] === 'agy-stats-cost-row')[0].props['data-pt-tip'], undefined);
+  const partialTtftTip = findAll(cleanTree, n => n.props?.['data-testid'] === 'agy-stats-ttft-row')[0].props['data-pt-tip'];
+  assert.equal(partialTtftTip, 'P90 900ms | Avg 420ms');
+  assert.equal(/NaN|null|undefined/.test(partialTtftTip), false);
+  assert.equal(findAll(cleanTree, n => n.props?.['data-testid'] === 'agy-stats-ttft-dist').length, 0);
+
+  p.context.__agyPowertools.dispose();
+});
+
+test('Issue #280: keepTurnOutline takes over when native conversation-navigator is removed or visually hidden without overview panel and reverts cleanly when visible again', async () => {
+  const p = page(true);
+  p.context.location.pathname = '/c/conv-outline-280';
+
+  const timeouts = [];
+  p.context.setTimeout = (fn, ms) => { const entry = { fn, ms, cleared: false }; timeouts.push(entry); return timeouts.length; };
+  p.context.clearTimeout = id => { if (timeouts[id - 1]) timeouts[id - 1].cleared = true; };
+  const flushMountTimers = () => {
+    for (let i = 0; i < timeouts.length; i++) {
+      const t = timeouts[i];
+      if (!t.cleared && (t.ms === 40 || t.ms === 80 || t.ms === 0)) {
+        t.cleared = true;
+        t.fn();
+      }
+    }
+  };
+
+  const attrObservers = [];
+  p.context.MutationObserver = class MockMutationObserver {
+    constructor(cb) { this.cb = cb; this.targets = []; this.disconnected = false; }
+    observe(target, opts) {
+      this.targets.push({ target, opts });
+      if (opts?.attributes) attrObservers.push(this);
+    }
+    disconnect() { this.disconnected = true; }
+    trigger() { if (!this.disconnected) this.cb([]); }
+  };
+  const resizeObservers = [];
+  p.context.ResizeObserver = class MockResizeObserver {
+    constructor(cb) { this.cb = cb; this.targets = []; this.disconnected = false; resizeObservers.push(this); }
+    observe(target) { this.targets.push(target); }
+    disconnect() { this.disconnected = true; }
+    trigger() { if (!this.disconnected) this.cb([]); }
+  };
+  const winResizeListeners = new Set();
+  p.context.window = {
+    addEventListener(type, fn) { if (type === 'resize') winResizeListeners.add(fn); },
+    removeEventListener(type, fn) { if (type === 'resize') winResizeListeners.delete(fn); }
+  };
+
+  let outlineMounted = false;
+  let outlineMounts = 0;
+  let outlineUnmounts = 0;
+  const navClasses = new Set();
+  let navComputed = { visibility: 'visible', display: 'flex', opacity: '1' };
+  let navRect = { width: 28, height: 180 };
+  const nativeNav = {
+    isConnected: true,
+    hidden: false,
+    style: {},
+    get className() { return [...navClasses].join(' '); },
+    classList: { contains: cls => navClasses.has(cls) },
+    hasAttribute: () => false,
+    getBoundingClientRect: () => navRect
+  };
+  let hasNativeNav = true;
+  const viewEl = {
+    isConnected: true,
+    children: [],
+    insertBefore(n) { n.isConnected = true; this.children.push(n); },
+    querySelector: sel => (sel === '[data-testid="conversation-navigator"]' && hasNativeNav ? nativeNav : null)
+  };
+  // Deliberately return null for [data-testid="overview-panel"] to simulate narrow window / expanded right pane
+  p.document.querySelector = sel => (sel === '[data-testid="conversation-view"]' ? viewEl : null);
+  p.context.getComputedStyle = el => (el === nativeNav ? navComputed : { display: 'block', visibility: 'visible', opacity: '1' });
+  p.context.ReactDOM = {
+    createRoot(mount) {
+      return {
+        render() {
+          if (mount.dataset?.agyPowertoolsRoot === 'outline') {
+            outlineMounted = true;
+            outlineMounts++;
+          }
+        },
+        unmount() {
+          if (mount.dataset?.agyPowertoolsRoot === 'outline') {
+            outlineMounted = false;
+            outlineUnmounts++;
+          }
+        }
+      };
+    }
+  };
+  p.context.__agyPanels = () => ({ Page: () => null, Sidebar: () => null, Outline: () => null, Progress: () => null, dispose() {} });
+  p.context.__agyNativeAdapter.installPage = () => true;
+
+  const settings = { enabled: true, keepTurnOutline: true, language: 'en' };
+  p.context.__agyInitialSettings = { ...settings };
+  p.context.__agyPowertoolsHost = raw => {
+    const req = JSON.parse(raw);
+    queueMicrotask(() => {
+      if (req.method === 'settings.get') p.context.__agyPowertoolsReceive(req.id, settings);
+      else if (req.method === 'state') {
+        p.context.__agyPowertoolsReceive(req.id, {
+          conversationId: req.conversationId,
+          stateRev: 1,
+          settings,
+          turns: [{ turnNumber: 1, status: 'complete' }, { turnNumber: 2, status: 'complete' }],
+          contextWindow: {},
+          telemetry: {},
+          requests: []
+        });
+      } else p.context.__agyPowertoolsReceive(req.id, {});
+    });
+  };
+
+  vm.runInContext(source, p.context);
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  // 1. Visible native outline: plugin stays out of the way
+  assert.equal(outlineMounted, false);
+  assert.equal(outlineMounts, 0);
+  assert.ok(attrObservers.length >= 1, 'targeted attribute observer should attach to native conversation-navigator');
+  assert.ok(resizeObservers.length >= 1, 'ResizeObserver should attach while native conversation-navigator is mounted');
+
+  assert.ok(
+    p.nodes.some(node => String(node?.textContent || '').includes('html[data-agy-keep-outline] [data-testid="conversation-navigator"].invisible{visibility:visible!important}')),
+    'densityStyle must unhide native conversation-navigator.invisible when keepTurnOutline is enabled'
+  );
+  navClasses.add('invisible');
+  navComputed = { visibility: 'visible', display: 'flex', opacity: '1' };
+  attrObservers.at(-1).trigger();
+  flushMountTimers();
+  assert.equal(outlineMounted, false, 'plugin must not double-mount fallback outline when CSS keeps native navigator visible');
+
+  // 2. Antigravity 2.37.0 narrow/right-pane behavior when computed visibility stays hidden -> fallback outline takes over
+  navClasses.add('invisible');
+  navComputed = { visibility: 'hidden', display: 'flex', opacity: '1' };
+  attrObservers.at(-1).trigger();
+  flushMountTimers();
+  assert.equal(outlineMounted, true, 'plugin outline must take over when native outline has Tailwind invisible');
+  assert.equal(outlineMounts, 1);
+
+  // 3. Reverts cleanly when native outline becomes visible again
+  navClasses.delete('invisible');
+  navComputed = { visibility: 'visible', display: 'flex', opacity: '1' };
+  attrObservers.at(-1).trigger();
+  flushMountTimers();
+  assert.equal(outlineMounted, false, 'plugin outline must unmount when native outline becomes visible again');
+  assert.equal(outlineUnmounts, 1);
+
+  // 4. CSS visibility: hidden without class toggle (e.g. viewport media query) triggers takeover on resize
+  navComputed = { visibility: 'hidden', display: 'flex', opacity: '1' };
+  for (const fn of winResizeListeners) fn();
+  flushMountTimers();
+  assert.equal(outlineMounted, true, 'plugin outline must take over when computed visibility is hidden');
+
+  // 5. display: none, opacity: 0, and zero-box bounding rect all trigger takeover; display: contents stays visible
+  navComputed = { visibility: 'visible', display: 'none', opacity: '1' };
+  resizeObservers.at(-1).trigger();
+  flushMountTimers();
+  assert.equal(outlineMounted, true, 'plugin outline must stay mounted for display: none');
+
+  navComputed = { visibility: 'visible', display: 'flex', opacity: '0' };
+  resizeObservers.at(-1).trigger();
+  flushMountTimers();
+  assert.equal(outlineMounted, true, 'plugin outline must stay mounted for opacity: 0');
+
+  navComputed = { visibility: 'visible', display: 'flex', opacity: '1' };
+  navRect = { width: 0, height: 0 };
+  resizeObservers.at(-1).trigger();
+  flushMountTimers();
+  assert.equal(outlineMounted, true, 'plugin outline must stay mounted for zero-size native outline');
+
+  navComputed = { visibility: 'visible', display: 'contents', opacity: '1' };
+  resizeObservers.at(-1).trigger();
+  flushMountTimers();
+  assert.equal(outlineMounted, false, 'display: contents wrapper with 0x0 own rect must not be misclassified as hidden');
+
+  // 6. Removed native outline (pre-2.37.0 behavior) takes over even without overview panel
+  navComputed = { visibility: 'visible', display: 'flex', opacity: '1' };
+  navRect = { width: 28, height: 180 };
+  hasNativeNav = false;
+  for (const fn of winResizeListeners) fn();
+  flushMountTimers();
+  assert.equal(outlineMounted, true, 'plugin outline must take over when native outline is removed from DOM');
+
+  p.context.__agyPowertools.dispose();
+  assert.equal(attrObservers.every(o => o.disconnected), true);
+  assert.equal(resizeObservers.every(o => o.disconnected), true);
+});
+
+test('Issue #289: ComposerHalo working beam lights up for main turns and real subagents, stays off when only /btw side question runs, and keeps sidebar tracking intact (#252/#272)', async () => {
+  const clientSource = readFileSync(new URL('../lib/native-client.js', import.meta.url), 'utf8');
+  const p = page(true);
+  p.context.location.pathname = '/c/conv-289';
+  const intervals = [];
+  p.context.setInterval = (fn, ms) => { const entry = { fn, ms, cleared: false }; intervals.push(entry); return intervals.length; };
+  p.context.clearInterval = id => { if (intervals[id - 1]) intervals[id - 1].cleared = true; };
+
+  const summaries = {
+    'conv-289': { status: 1, summary: 'Main chat', notFullyIdle: false, lastModifiedTime: { seconds: 100 } }
+  };
+  const reduxStore = { getState: () => ({ trajectorySummaries: { summaries } }), dispatch() {} };
+  const storeFiber = { tag: 10, type: {}, memoizedProps: { value: { store: reduxStore } }, return: null };
+
+  let mainSnap = {
+    conversationId: 'conv-289',
+    status: 2,
+    turns: [{ startStepIndex: 0 }],
+    executorMetadata: { terminationReason: 0 }
+  };
+  let sqSnap = { conversationId: 'sq-289', status: 1, turns: [{ startStepIndex: 0 }] };
+  const sqProvider = { getState: () => sqSnap };
+
+  const mainCard = {
+    children: [],
+    isConnected: true,
+    firstChild: null,
+    getBoundingClientRect() { return { width: 640, height: 104 }; },
+    insertBefore(node, before) {
+      const idx = this.children.indexOf(node);
+      if (idx >= 0) this.children.splice(idx, 1);
+      node.isConnected = true;
+      if (before && this.children.includes(before)) this.children.splice(this.children.indexOf(before), 0, node);
+      else this.children.push(node);
+      this.firstChild = this.children[0] || null;
+      for (let i = 0; i < this.children.length; i++) this.children[i].nextSibling = this.children[i + 1] || null;
+    },
+    '__reactFiber$card': {
+      tag: 0,
+      memoizedProps: { conversationId: 'conv-289' },
+      return: {
+        tag: 10,
+        type: {},
+        memoizedProps: { value: { cascadeContext: { state: { agentStateProvider: { getState: () => mainSnap } } } } },
+        return: storeFiber
+      }
+    }
+  };
+  const mainModel = {
+    isConnected: true,
+    textContent: 'Gemini 4 Neon',
+    parentElement: { children: [], insertBefore() {} },
+    nextSibling: null,
+    closest: sel => (sel === '.surface-composer-card' ? mainCard : null),
+    '__reactFiber$model': mainCard['__reactFiber$card']
+  };
+  const mainInput = {
+    '__reactFiber$input': mainCard['__reactFiber$card']
+  };
+  const sqInput = {
+    closest: sel => (sel === '[data-testid="side-question-tab-conversation"]' ? {} : null),
+    '__reactFiber$sq': {
+      tag: 0,
+      memoizedProps: { conversationId: 'sq-289', parentConversationId: 'conv-289' },
+      return: {
+        tag: 10,
+        type: {},
+        memoizedProps: { value: { agentStateProvider: sqProvider } },
+        return: storeFiber
+      }
+    }
+  };
+  let showSqDom = false;
+  p.document.querySelector = sel => (sel.includes('Message input') ? mainInput : null);
+  p.document.querySelectorAll = sel => {
+    if (sel === '[data-testid="model-selector-trigger"]') return [mainModel];
+    if (sel.includes('Message input') || sel.includes('agent-input-box')) return showSqDom ? [mainInput, sqInput] : [mainInput];
+    return [];
+  };
+  p.context.getComputedStyle = el => (el === mainCard ? { borderRadius: '20px', display: 'flex' } : { display: 'flex', color: 'rgb(66, 133, 244)' });
+  p.context.React.createElement = (type, props, ...children) => ({ type, props: props || {}, children });
+  p.context.React.Fragment = 'fragment';
+  p.context.React.useRef = init => ({ current: init });
+  p.context.React.useId = () => ':r289:';
+  p.context.React.useState = init => [typeof init === 'function' ? init() : init, () => {}];
+  p.context.React.useEffect = fn => { fn(); };
+
+  const renderedHalos = [];
+  p.context.ReactDOM = {
+    createRoot(mount) {
+      return {
+        render(tree) { if (mount.dataset?.agyPowertoolsRoot === 'quota-halo') renderedHalos.push(tree); },
+        unmount() {}
+      };
+    }
+  };
+
+  vm.runInContext(clientSource, p.context);
+  const adapter = p.context.__agyNativeAdapter;
+  adapter.wrap = el => el;
+  adapter.installPage = () => true;
+  adapter.service = () => ({
+    retrieveUserQuotaSummary: async () => ({
+      response: { groups: [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'g-5h', window: '5h', remainingFraction: 0.72 }] }] }
+    })
+  });
+
+  const currentSettings = { enabled: true, composerQuotaHalo: true, composerWorkingBeam: true, composerWorkingBeamPalette: 'gemini' };
+  p.context.__agyPanels = () => ({ Page: () => null, Sidebar: () => null, dispose() {} });
+  p.context.__agyInitialSettings = { ...currentSettings };
+  p.context.__agyPowertoolsHost = raw => {
+    const req = JSON.parse(raw);
+    queueMicrotask(() => {
+      if (req.method === 'settings.get') p.context.__agyPowertoolsReceive(req.id, currentSettings);
+      else if (req.method === 'state') {
+        p.context.__agyPowertoolsReceive(req.id, {
+          conversationId: req.conversationId,
+          stateRev: 1,
+          settings: currentSettings,
+          turns: [{ turnNumber: 1, status: 'complete' }],
+          contextWindow: {},
+          telemetry: {},
+          requests: []
+        });
+      } else p.context.__agyPowertoolsReceive(req.id, {});
+    });
+  };
+
+  vm.runInContext(source, p.context);
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+
+  const renderNode = node => {
+    if (!node || typeof node !== 'object') return node;
+    if (Array.isArray(node)) return node.map(renderNode);
+    if (typeof node.type === 'function') {
+      const states = [];
+      let idx = 0;
+      const prevState = p.context.React.useState;
+      const prevEffect = p.context.React.useEffect;
+      p.context.React.useState = init => {
+        const i = idx++;
+        if (!(i in states)) states[i] = typeof init === 'function' ? init() : init;
+        return [states[i], v => { states[i] = typeof v === 'function' ? v(states[i]) : v; }];
+      };
+      p.context.React.useEffect = fn => { fn(); };
+      try {
+        let out = node.type({ ...node.props, children: node.children });
+        idx = 0;
+        p.context.React.useEffect = () => {};
+        out = node.type({ ...node.props, children: node.children });
+        return renderNode(out);
+      } finally {
+        p.context.React.useState = prevState;
+        p.context.React.useEffect = prevEffect;
+      }
+    }
+    return { ...node, children: (Array.isArray(node.children) ? node.children : [node.children]).map(renderNode) };
+  };
+  const findById = (node, id) => {
+    if (!node || typeof node !== 'object') return null;
+    if (Array.isArray(node)) { for (const x of node) { const r = findById(x, id); if (r) return r; } return null; }
+    if (node.props?.['data-testid'] === id) return node;
+    return findById(node.children, id);
+  };
+  const currentBeamActive = () => findById(renderNode(renderedHalos.at(-1)), 'agy-composer-working-beam')?.props['data-active'];
+
+  // 1. Main running (status: 2) -> beamActive === true
+  assert.ok(renderedHalos.length >= 1);
+  assert.equal(currentBeamActive(), 'true');
+
+  // 2. Main idle (status: 1) + real subagent running -> beamActive === true
+  mainSnap = { conversationId: 'conv-289', status: 1, turns: [{ startStepIndex: 0 }], executorMetadata: { terminationReason: 4 } };
+  summaries['conv-289'].notFullyIdle = true;
+  summaries['sub-real'] = {
+    parentConversationId: 'conv-289',
+    nestingDepth: 1,
+    status: 2,
+    trajectoryMetadata: { subagentSpec: { role: 'Codebase Researcher' } }
+  };
+  assert.equal(currentBeamActive(), 'true');
+  assert.deepEqual([...adapter.runningConversationIds()].sort(), ['conv-289', 'sub-real']);
+
+  // 3. Main idle (status: 1) + ONLY /btw side question running (both notFullyIdle=false and notFullyIdle=true)
+  //    -> main composer beamActive === false, WHILE runningConversationIds / runningConversations STILL track it!
+  delete summaries['sub-real'];
+  showSqDom = true;
+  sqSnap = { conversationId: 'sq-289', status: 2, turns: [{ startStepIndex: 0 }] };
+  summaries['conv-289'].notFullyIdle = false;
+  assert.equal(currentBeamActive(), 'false', 'main composer beam must NOT light up when only /btw is running (notFullyIdle: false)');
+  assert.deepEqual([...adapter.runningConversationIds()].sort(), ['conv-289', 'sq-289']);
+  assert.deepEqual(Array.from(adapter.runningConversations(), item => [item.id, item.activeSubagents]), [['conv-289', 1]]);
+
+  summaries['conv-289'].notFullyIdle = true;
+  assert.equal(currentBeamActive(), 'false', 'main composer beam must NOT light up when only /btw is running even if notFullyIdle is true');
+  assert.deepEqual([...adapter.runningConversationIds()].sort(), ['conv-289', 'sq-289']);
+
+  // 4. Main idle + BOTH real subagent AND /btw running -> beamActive === true; once real subagent finishes -> beamActive === false
+  summaries['sub-real'] = {
+    parentConversationId: 'conv-289',
+    nestingDepth: 1,
+    status: 2,
+    trajectoryMetadata: { subagentSpec: { role: 'UI Verification' } }
+  };
+  assert.equal(currentBeamActive(), 'true', 'beam must stay lit when a real subagent runs alongside /btw');
+  delete summaries['sub-real'];
+  assert.equal(currentBeamActive(), 'false', 'beam must turn off once only /btw remains active');
+  assert.deepEqual([...adapter.runningConversationIds()].sort(), ['conv-289', 'sq-289']);
+
+  // 5. Main idle + non-side-question background task (notFullyIdle: true, no /btw) -> beamActive === true
+  sqSnap = { conversationId: 'sq-289', status: 1, turns: [{ startStepIndex: 0 }] };
+  showSqDom = false;
+  summaries['conv-289'].notFullyIdle = true;
+  assert.equal(currentBeamActive(), 'true', 'real background task with notFullyIdle and no /btw must still light beam');
+
+  p.context.__agyPowertools.dispose();
+});
+
+test('refreshAccountQuotas targets capabilities.email when activeId lags and preserves credentialMismatch across local refreshes and edits', async () => {
+  const p = page(true);
+  let capturedEnv = null;
+  let currentEmail = 'beta@example.com';
+  let reportMismatch = true;
+  const calls = [];
+  const baseAccounts = {
+    activeId: 'acct-a',
+    vaultSupported: true,
+    accounts: [
+      { id: 'acct-a', email: 'alpha@example.com', name: 'Alpha', hasCredential: true },
+      { id: 'acct-b', email: 'beta@example.com', name: 'Beta', hasCredential: true }
+    ]
+  };
+  p.context.ReactDOM = { createRoot() { return { render() {}, unmount() {} }; } };
+  p.context.__agyNativeAdapter.installPage = () => true;
+  p.context.__agyNativeAdapter.capabilities = () => ({
+    email: currentEmail,
+    name: currentEmail.split('@')[0],
+    plan: 'Google AI Ultra',
+    planId: 'g1-ultra-tier'
+  });
+  p.context.__agyNativeAdapter.service = () => ({
+    retrieveUserQuotaSummary: async () => ({
+      response: {
+        groups: [{
+          displayName: 'Gemini Models',
+          buckets: [{ bucketId: 'gemini-5h', window: '5h', remaining: { case: 'remainingFraction', value: 0.72 }, resetTime: null }]
+        }]
+      }
+    })
+  });
+  p.context.__agyPanels = env => {
+    capturedEnv = env;
+    return { Page: () => null, Sidebar: () => null, AccountSwitcher: () => null, dispose() {} };
+  };
+  p.context.__agyPowertoolsHost = raw => {
+    const req = JSON.parse(raw);
+    calls.push(req);
+    queueMicrotask(() => {
+      if (req.method === 'settings.get') {
+        p.context.__agyPowertoolsReceive(req.id, { enabled: true, multiAccount: true, composerQuota: true, language: 'zh-CN' });
+      } else if (req.method === 'accounts.list' || req.method === 'accounts.refreshLocalQuotas' || req.method === 'accounts.rename' || req.method === 'accounts.setDisabled' || req.method === 'accounts.reorder' || req.method === 'accounts.remove') {
+        p.context.__agyPowertoolsReceive(req.id, { ok: true, ...baseAccounts });
+      } else if (req.method === 'accounts.syncActive') {
+        p.context.__agyPowertoolsReceive(req.id, reportMismatch
+          ? { ...baseAccounts, credentialMismatch: { uiEmail: 'beta@example.com', credentialEmail: 'alpha@example.com' } }
+          : { ...baseAccounts, activeId: 'acct-b' });
+      } else {
+        p.context.__agyPowertoolsReceive(req.id, { ok: true, estimates: [] });
+      }
+    });
+  };
+  p.context.__agyInitialSettings = { enabled: true, multiAccount: true, composerQuota: true, language: 'zh-CN' };
+  vm.runInContext(source, p.context);
+  await new Promise(r => setTimeout(r, 20));
+  assert.ok(capturedEnv);
+  assert.deepEqual(p.context.__agyPowertools.accounts.credentialMismatch, { uiEmail: 'beta@example.com', credentialEmail: 'alpha@example.com' });
+
+  // Refreshing 'acct-b' when capabilities().email matches beta must execute active sync and global local quota refresh
+  const syncBefore = calls.filter(c => c.method === 'accounts.syncActive').length;
+  const mismatchRefresh = await capturedEnv.refreshAccountQuotas('acct-b');
+  assert.equal(mismatchRefresh.ok, false);
+  assert.equal(calls.filter(c => c.method === 'accounts.syncActive').length, syncBefore + 1);
+  assert.equal(calls.filter(c => c.method === 'accounts.refreshLocalQuotas').at(-1).accountId, '');
+  assert.deepEqual(p.context.__agyPowertools.accounts.credentialMismatch, { uiEmail: 'beta@example.com', credentialEmail: 'alpha@example.com' });
+
+  // Metadata edits and inactive local refreshes must NOT clear credentialMismatch
+  await capturedEnv.renameAccount('acct-a', 'Work');
+  assert.deepEqual(p.context.__agyPowertools.accounts.credentialMismatch, { uiEmail: 'beta@example.com', credentialEmail: 'alpha@example.com' });
+  await capturedEnv.setAccountDisabled('acct-a', true);
+  assert.deepEqual(p.context.__agyPowertools.accounts.credentialMismatch, { uiEmail: 'beta@example.com', credentialEmail: 'alpha@example.com' });
+  await capturedEnv.reorderAccounts(['acct-b', 'acct-a']);
+  assert.deepEqual(p.context.__agyPowertools.accounts.credentialMismatch, { uiEmail: 'beta@example.com', credentialEmail: 'alpha@example.com' });
+  await capturedEnv.refreshAccountQuotas('acct-a');
+  assert.equal(calls.filter(c => c.method === 'accounts.refreshLocalQuotas').at(-1).accountId, 'acct-a');
+  assert.deepEqual(p.context.__agyPowertools.accounts.credentialMismatch, { uiEmail: 'beta@example.com', credentialEmail: 'alpha@example.com' });
+  await capturedEnv.removeAccount('acct-a');
+  assert.deepEqual(p.context.__agyPowertools.accounts.credentialMismatch, { uiEmail: 'beta@example.com', credentialEmail: 'alpha@example.com' });
+
+  // Clean active sync clears credentialMismatch
+  reportMismatch = false;
+  await capturedEnv.refreshAccountQuotas('acct-b');
+  assert.equal(p.context.__agyPowertools.accounts.credentialMismatch, undefined);
+
+  p.context.__agyPowertools.dispose();
+});
+
+test('PR #236: Linux viewport guard clamps overflowing X11 bounds and Base UI viewport metrics while ignoring zoom-out and non-Linux', () => {
+  const createViewportPage = (platform, initialMetrics) => {
+    const p = page(true);
+    const attrs = new Map();
+    const styles = new Map();
+    const winListeners = new Map();
+    const state = { ...initialMetrics };
+
+    p.document.documentElement = {
+      toggleAttribute(name, force) {
+        const next = force === undefined ? !attrs.has(name) : Boolean(force);
+        if (next) attrs.set(name, ''); else attrs.delete(name);
+      },
+      setAttribute(name, val = '') { attrs.set(name, String(val)); },
+      removeAttribute(name) { attrs.delete(name); },
+      hasAttribute(name) { return attrs.has(name); },
+      style: {
+        setProperty: (k, v) => styles.set(k, String(v)),
+        removeProperty: k => styles.delete(k),
+        getPropertyValue: k => styles.get(k) || ''
+      }
+    };
+    p.document.body = {
+      ...p.node(),
+      append(child) { child.isConnected = true; }
+    };
+
+    p.context.__agyPlatform = platform;
+    p.context.__vpState = state;
+    p.context.__winListeners = winListeners;
+
+    vm.runInContext(`
+      globalThis.window = globalThis;
+      globalThis.Element = class Element {};
+      globalThis.VisualViewport = class VisualViewport {
+        get scale() { return globalThis.__vpState.scale || 1; }
+      };
+      globalThis.visualViewport = new VisualViewport();
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true, enumerable: true,
+        get() { return globalThis.__vpState.innerW; }
+      });
+      Object.defineProperty(window, 'innerHeight', {
+        configurable: true, enumerable: true,
+        get() { return globalThis.__vpState.innerH; }
+      });
+      Object.defineProperty(window, 'outerWidth', {
+        configurable: true, enumerable: true,
+        get() { return globalThis.__vpState.outerW; }
+      });
+      Object.defineProperty(window, 'outerHeight', {
+        configurable: true, enumerable: true,
+        get() { return globalThis.__vpState.outerH; }
+      });
+      Object.defineProperty(Element.prototype, 'clientWidth', {
+        configurable: true, enumerable: true,
+        get() { return this.__rawW ?? globalThis.__vpState.innerW; }
+      });
+      Object.defineProperty(Element.prototype, 'clientHeight', {
+        configurable: true, enumerable: true,
+        get() { return this.__rawH ?? globalThis.__vpState.innerH; }
+      });
+      Object.defineProperty(VisualViewport.prototype, 'width', {
+        configurable: true, enumerable: true,
+        get() { return globalThis.__vpState.innerW / (this.scale || 1); }
+      });
+      Object.defineProperty(VisualViewport.prototype, 'height', {
+        configurable: true, enumerable: true,
+        get() { return globalThis.__vpState.innerH / (this.scale || 1); }
+      });
+      window.addEventListener = (type, fn) => {
+        if (!globalThis.__winListeners.has(type)) globalThis.__winListeners.set(type, new Set());
+        globalThis.__winListeners.get(type).add(fn);
+      };
+      window.removeEventListener = (type, fn) => {
+        globalThis.__winListeners.get(type)?.delete(fn);
+      };
+    `, p.context);
+
+    Object.setPrototypeOf(p.document.documentElement, p.context.Element.prototype);
+    Object.setPrototypeOf(p.document.body, p.context.Element.prototype);
+    const otherEl = Object.create(p.context.Element.prototype);
+    otherEl.__rawW = 320;
+    otherEl.__rawH = 240;
+
+    return { p, attrs, styles, state, winListeners, otherEl };
+  };
+
+  // 1. Linux overflowing Electron window (1902x1210 inner vs 1870x1168 outer)
+  const linux = createViewportPage('linux', { innerW: 1902, innerH: 1210, outerW: 1870, outerH: 1168, scale: 1 });
+  linux.p.context.__agyBundleHash = 'linuxvphash11111';
+  vm.runInContext(source, linux.p.context);
+
+  assert.equal(linux.attrs.has('data-agy-linux-viewport'), true);
+  assert.equal(linux.styles.get('--agy-viewport-width'), '1870px');
+  assert.equal(linux.styles.get('--agy-viewport-height'), '1168px');
+  assert.equal(linux.styles.get('--agy-viewport-excess-w'), '32px');
+  assert.equal(linux.styles.get('--agy-viewport-excess-h'), '42px');
+
+  assert.equal(linux.p.context.innerWidth, 1870);
+  assert.equal(linux.p.context.innerHeight, 1168);
+  assert.equal(linux.p.document.documentElement.clientWidth, 1870);
+  assert.equal(linux.p.document.documentElement.clientHeight, 1168);
+  assert.equal(linux.p.document.body.clientWidth, 1870);
+  assert.equal(linux.p.document.body.clientHeight, 1168);
+  assert.equal(linux.p.context.visualViewport.width, 1870);
+  assert.equal(linux.p.context.visualViewport.height, 1168);
+  linux.state.scale = 2;
+  assert.equal(linux.p.context.visualViewport.width, 1870 / 2);
+  assert.equal(linux.p.context.visualViewport.height, 1168 / 2);
+  linux.state.scale = 1;
+  assert.equal(linux.otherEl.clientWidth, 320);
+  assert.equal(linux.otherEl.clientHeight, 240);
+
+  const densityStyle = linux.p.nodes.find(n => typeof n.textContent === 'string' && n.textContent.includes('data-agy-linux-viewport'));
+  assert.ok(densityStyle, 'Injected style must contain Linux viewport clamp rules');
+  assert.ok(densityStyle.textContent.includes('#root > :first-child'));
+  assert.ok(densityStyle.textContent.includes('.toast-viewport'));
+  assert.ok(densityStyle.textContent.includes('[data-agy-ov-floating]'));
+  assert.ok(densityStyle.textContent.includes('.pt-tip-pop'));
+
+  // Re-injection with new bundleHash must preserve genuine native getters without double-wrapping
+  linux.p.context.__agyBundleHash = 'linuxvphash22222';
+  vm.runInContext(source, linux.p.context);
+  assert.equal(linux.p.context.innerHeight, 1168);
+
+  // Proportional browser zoom-out (e.g. 80% zoom: inner = outer / 0.8) must NOT be clamped
+  linux.state.innerW = Math.round(1870 / 0.8);
+  linux.state.innerH = Math.round(1168 / 0.8);
+  for (const fn of linux.winListeners.get('resize') || []) fn();
+  assert.equal(linux.attrs.has('data-agy-linux-viewport'), false);
+  assert.equal(linux.styles.size, 0);
+  assert.equal(linux.p.context.innerWidth, Math.round(1870 / 0.8));
+
+  // Resizing back to matching bounds keeps clamp disabled
+  linux.state.innerW = 1870;
+  linux.state.innerH = 1168;
+  for (const fn of linux.winListeners.get('resize') || []) fn();
+  assert.equal(linux.attrs.has('data-agy-linux-viewport'), false);
+  assert.equal(linux.styles.size, 0);
+  assert.equal(linux.p.context.innerHeight, 1168);
+
+  // Re-trigger overflow and verify dispose() restores original getters and clears markers
+  linux.state.innerW = 1902;
+  linux.state.innerH = 1210;
+  for (const fn of linux.winListeners.get('resize') || []) fn();
+  assert.equal(linux.attrs.has('data-agy-linux-viewport'), true);
+  assert.equal(linux.p.context.innerHeight, 1168);
+
+  linux.p.context.__agyPowertools.dispose();
+  assert.equal(linux.p.context.__agyLinuxViewportState, undefined);
+  assert.equal(linux.attrs.has('data-agy-linux-viewport'), false);
+  assert.equal(linux.styles.size, 0);
+  assert.equal(linux.p.context.innerWidth, 1902);
+  assert.equal(linux.p.context.innerHeight, 1210);
+  assert.equal(linux.p.document.documentElement.clientHeight, 1210);
+  assert.equal(linux.p.context.visualViewport.height, 1210);
+
+  // 2. Windows / macOS remain completely untouched even if inner > outer (e.g. zoom-out)
+  for (const plat of ['win32', 'darwin']) {
+    const nonLinux = createViewportPage(plat, { innerW: 1600, innerH: 1000, outerW: 1400, outerH: 900, scale: 1 });
+    vm.runInContext(source, nonLinux.p.context);
+    assert.equal(nonLinux.attrs.has('data-agy-linux-viewport'), false);
+    assert.equal(nonLinux.styles.size, 0);
+    assert.equal(nonLinux.p.context.innerWidth, 1600);
+    assert.equal(nonLinux.p.context.innerHeight, 1000);
+    assert.equal(nonLinux.p.document.documentElement.clientHeight, 1000);
+    assert.equal(nonLinux.p.context.visualViewport.height, 1000);
+    nonLinux.p.context.__agyPowertools.dispose();
+  }
+});
