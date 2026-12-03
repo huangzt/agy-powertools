@@ -13,6 +13,7 @@ import {
   wrapNativeScriptWithFork
 } from '../lib/fork/host-bridge.mjs';
 import { nativeSource } from '../lib/native-host.mjs';
+import * as accountHelpers from '../lib/account-helpers.mjs';
 
 test('createForkSettingsStore persists settings independently and migrates legacy keys once', () => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-fork-settings-'));
@@ -126,5 +127,349 @@ test('wrapCdpClientWithFork adds __agyForkHost binding, injects fork bundle, and
     assert.equal(upstreamEvents.length, 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function createMiniDom() {
+  class MiniElement {
+    constructor(tag) {
+      this.tagName = String(tag || 'div').toUpperCase();
+      this.attrs = new Map();
+      this.children = [];
+      this.parentElement = null;
+      this.style = {};
+      this.textContent = '';
+      this._classList = new Set();
+      this.classList = {
+        add: (...cls) => cls.forEach(c => c && this._classList.add(c)),
+        remove: (...cls) => cls.forEach(c => this._classList.delete(c)),
+        toggle: (c, force) => {
+          const on = force === undefined ? !this._classList.has(c) : Boolean(force);
+          if (on) this._classList.add(c);
+          else this._classList.delete(c);
+          return on;
+        },
+        contains: c => this._classList.has(c)
+      };
+    }
+    get id() { return this.attrs.get('id') || ''; }
+    set id(v) { this.attrs.set('id', String(v)); }
+    get className() { return [...this._classList].join(' '); }
+    set className(v) {
+      this._classList = new Set(String(v || '').split(/\s+/).filter(Boolean));
+    }
+    get innerHTML() { return ''; }
+    set innerHTML(v) {
+      if (v === '') {
+        for (const c of this.children) c.parentElement = null;
+        this.children = [];
+      }
+    }
+    get nextSibling() {
+      if (!this.parentElement) return null;
+      const idx = this.parentElement.children.indexOf(this);
+      return idx >= 0 ? (this.parentElement.children[idx + 1] || null) : null;
+    }
+    setAttribute(k, v) {
+      this.attrs.set(k, String(v));
+      if (k === 'class') this.className = v;
+    }
+    getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
+    removeAttribute(k) { this.attrs.delete(k); }
+    appendChild(child) {
+      if (child.parentElement) child.remove();
+      child.parentElement = this;
+      this.children.push(child);
+      return child;
+    }
+    append(...nodes) { for (const n of nodes) this.appendChild(n); }
+    prepend(child) {
+      if (child.parentElement) child.remove();
+      child.parentElement = this;
+      this.children.unshift(child);
+    }
+    insertBefore(child, ref) {
+      if (child.parentElement) child.remove();
+      child.parentElement = this;
+      if (!ref) {
+        this.children.push(child);
+        return child;
+      }
+      const idx = this.children.indexOf(ref);
+      if (idx < 0) this.children.push(child);
+      else this.children.splice(idx, 0, child);
+      return child;
+    }
+    remove() {
+      if (!this.parentElement) return;
+      const idx = this.parentElement.children.indexOf(this);
+      if (idx >= 0) this.parentElement.children.splice(idx, 1);
+      this.parentElement = null;
+    }
+    addEventListener() {}
+    closest(sel) {
+      let cur = this;
+      while (cur) {
+        if (matchesSelector(cur, sel)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = node => {
+        for (const c of node.children) {
+          if (matchesSelector(c, sel)) out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  }
+
+  function matchesSimple(el, part) {
+    let rest = part.trim();
+    if (!rest) return false;
+    const negs = [];
+    rest = rest.replace(/:not\(([^)]+)\)/g, (_, inner) => { negs.push(inner); return ''; });
+    const attrs = [];
+    rest = rest.replace(/\[([^\]^=]+)(?:(\^?=)"([^"]*)")?\]/g, (_, k, op, v) => {
+      attrs.push({ k: k.trim(), op: op || '', v: v ?? '' });
+      return '';
+    });
+    const classes = [];
+    rest = rest.replace(/\.([a-zA-Z0-9_-]+)/g, (_, c) => { classes.push(c); return ''; });
+    let id = '';
+    rest = rest.replace(/#([a-zA-Z0-9_-]+)/g, (_, i) => { id = i; return ''; });
+    const tag = rest.trim().toUpperCase();
+    if (tag && el.tagName !== tag) return false;
+    if (id && el.id !== id) return false;
+    for (const c of classes) if (!el.classList.contains(c)) return false;
+    for (const a of attrs) {
+      const actual = el.getAttribute(a.k);
+      if (!a.op) { if (actual === null) return false; }
+      else if (a.op === '=') { if (actual !== a.v) return false; }
+      else if (a.op === '^=') { if (actual === null || !actual.startsWith(a.v)) return false; }
+    }
+    for (const n of negs) if (matchesSimple(el, n)) return false;
+    return true;
+  }
+
+  function matchesCompound(el, sel) {
+    const tokens = sel.trim().split(/\s+/);
+    if (!matchesSimple(el, tokens[tokens.length - 1])) return false;
+    let cur = el.parentElement;
+    for (let i = tokens.length - 2; i >= 0; i--) {
+      while (cur && !matchesSimple(cur, tokens[i])) cur = cur.parentElement;
+      if (!cur) return false;
+      cur = cur.parentElement;
+    }
+    return true;
+  }
+
+  function matchesSelector(el, sel) {
+    return sel.split(',').some(branch => matchesCompound(el, branch));
+  }
+
+  const root = new MiniElement('html');
+  const head = new MiniElement('head');
+  const body = new MiniElement('body');
+  root.append(head, body);
+  const document = {
+    head,
+    body,
+    createElement: tag => new MiniElement(tag),
+    createElementNS: (_ns, tag) => new MiniElement(tag),
+    getElementById: id => root.querySelector(`#${id}`),
+    querySelector: sel => root.querySelector(sel),
+    querySelectorAll: sel => root.querySelectorAll(sel),
+    addEventListener() {}
+  };
+  return { document, MiniElement };
+}
+
+test('fork ui-extension renders reset countdowns in sidebar account popover and accounts table', async () => {
+  const { document } = createMiniDom();
+  const baseNow = Date.parse('2026-12-03T15:00:00Z');
+  let fakeNow = baseNow;
+  let language = 'zh-CN';
+  const listeners = new Set();
+
+  // Build popover DOM with two accounts (active + inactive)
+  const popover = document.createElement('div');
+  popover.setAttribute('data-testid', 'agy-account-popover');
+  for (const [id, active] of [['acct-1', true], ['acct-2', false]]) {
+    const item = document.createElement('button');
+    item.setAttribute('data-testid', `agy-account-row-${id}`);
+    if (active) item.setAttribute('data-active', 'true');
+    const nativeGrid = document.createElement('div');
+    nativeGrid.className = 'pt-acct-mini-grid';
+    item.appendChild(nativeGrid);
+    popover.appendChild(item);
+  }
+  document.body.appendChild(popover);
+
+  // Build accounts overview table DOM
+  const overview = document.createElement('section');
+  overview.setAttribute('data-testid', 'agy-accounts-overview');
+  const table = document.createElement('table');
+  table.setAttribute('data-testid', 'agy-accounts-table');
+  const colgroup = document.createElement('colgroup');
+  const colQuota = document.createElement('col');
+  colQuota.style.width = '214px';
+  const colActions = document.createElement('col');
+  colActions.style.width = '186px';
+  colgroup.append(colQuota, colActions);
+  const tbody = document.createElement('tbody');
+  for (const [id, active] of [['acct-1', true], ['acct-2', false]]) {
+    const tr = document.createElement('tr');
+    tr.setAttribute('data-testid', `agy-account-row-${id}`);
+    if (active) tr.setAttribute('data-active', 'true');
+    const td = document.createElement('td');
+    const nativeChips = document.createElement('div');
+    nativeChips.className = 'pt-acct-quota-chips';
+    td.appendChild(nativeChips);
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+  table.append(colgroup, tbody);
+  overview.appendChild(table);
+  document.body.appendChild(overview);
+
+  const accountsStore = {
+    activeId: 'acct-1',
+    accounts: [
+      {
+        id: 'acct-1',
+        email: 'active@example.com',
+        syncedAtMs: baseNow,
+        groups: [
+          {
+            displayName: 'Gemini Models',
+            buckets: [
+              { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.79, resetTimeMs: baseNow + 21 * 60_000 },
+              { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.51, resetTimeMs: baseNow + (4 * 24 + 15) * 3600_000 }
+            ]
+          },
+          {
+            displayName: 'Claude and GPT models',
+            buckets: [
+              { bucketId: 'claude-5h', window: '5h', remainingFraction: 1, resetTimeMs: null },
+              { bucketId: 'claude-weekly', window: 'weekly', remainingFraction: 0.5, resetTimeMs: baseNow + (4 * 24 + 13) * 3600_000 }
+            ]
+          }
+        ]
+      },
+      {
+        id: 'acct-2',
+        email: 'backup@example.com',
+        syncedAtMs: baseNow - 18 * 60_000,
+        groups: [
+          {
+            displayName: 'Gemini Models',
+            buckets: [
+              // Already past reset time -> estimated ≈100%, should NOT display countdown
+              { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.2, resetTimeMs: baseNow - 5 * 60_000 },
+              { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.38, resetTimeMs: baseNow + (3 * 3600 + 25 * 60) * 1000 }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+
+  class FakeDate extends Date {
+    static now() { return fakeNow; }
+  }
+
+  const sandbox = {
+    document,
+    Date: FakeDate,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    Map,
+    Set,
+    Promise,
+    Number,
+    Math,
+    Object,
+    Array,
+    String,
+    Boolean,
+    JSON,
+    Error,
+    __agyAccounts: accountHelpers
+  };
+  sandbox.globalThis = sandbox;
+
+  const bundle = buildForkUiBundleSource();
+  vm.runInNewContext(bundle, sandbox);
+
+  const env = {
+    options: () => ({ enabled: true, multiAccount: true, language }),
+    accounts: () => accountsStore,
+    account: () => ({ groups: [] }),
+    capabilities: () => ({ email: 'active@example.com' }),
+    accountFetchedAt: () => baseNow,
+    subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); }
+  };
+
+  const runtime = sandbox.__agyForkExtension.bootWithEnv(env);
+  try {
+    // 1. Popover active account shows zh-CN reset countdowns and skips null resetTimeMs (Claude 5h 100%)
+    const popItem1 = popover.querySelector('[data-testid="agy-account-row-acct-1"]');
+    const popResets1 = popItem1.querySelectorAll('[data-agy-fork-reset="true"]').map(el => el.textContent);
+    assert.deepEqual(popResets1, ['21分后', '4天15小时后', '4天13小时后']);
+
+    // 2. Popover inactive account hides countdown for already-reset bucket (≈100%) and shows active countdown
+    const popItem2 = popover.querySelector('[data-testid="agy-account-row-acct-2"]');
+    const popResets2 = popItem2.querySelectorAll('[data-agy-fork-reset="true"]').map(el => el.textContent);
+    assert.deepEqual(popResets2, ['3小时25分后']);
+    const popVals2 = popItem2.querySelectorAll('.agy-fork-qval').map(el => el.textContent);
+    assert.deepEqual(popVals2, ['≈100%', '38%']);
+
+    // 3. Table widens quota column & tightens actions column, and renders matching reset countdowns
+    assert.equal(colQuota.style.width, '340px');
+    assert.equal(colActions.style.width, '168px');
+    const tblRow1 = table.querySelector('[data-testid="agy-account-row-acct-1"]');
+    const tblResets1 = tblRow1.querySelectorAll('[data-agy-fork-reset="true"]').map(el => el.textContent);
+    assert.deepEqual(tblResets1, ['21分后', '4天15小时后', '4天13小时后']);
+
+    const tblRow2 = table.querySelector('[data-testid="agy-account-row-acct-2"]');
+    const tblResets2 = tblRow2.querySelectorAll('[data-agy-fork-reset="true"]').map(el => el.textContent);
+    assert.deepEqual(tblResets2, ['3小时25分后']);
+
+    // 4. Language change (en) & time progression invalidate sig in-place via env.subscribe
+    language = 'en';
+    fakeNow = baseNow + 10 * 60_000;
+    for (const fn of listeners) fn();
+    await new Promise(resolve => setTimeout(resolve, 70));
+
+    const enPopResets = popover.querySelector('[data-testid="agy-account-row-acct-1"]')
+      .querySelectorAll('[data-agy-fork-reset="true"]').map(el => el.textContent);
+    assert.deepEqual(enPopResets, ['11m', '4d 14h', '4d 12h']);
+    const enTblResets = table.querySelector('[data-testid="agy-account-row-acct-2"]')
+      .querySelectorAll('[data-agy-fork-reset="true"]').map(el => el.textContent);
+    assert.deepEqual(enTblResets, ['3h 15m']);
+
+    language = 'zh-TW';
+    for (const fn of listeners) fn();
+    await new Promise(resolve => setTimeout(resolve, 70));
+
+    const twPopResets = popover.querySelector('[data-testid="agy-account-row-acct-1"]')
+      .querySelectorAll('[data-agy-fork-reset="true"]').map(el => el.textContent);
+    assert.deepEqual(twPopResets, ['11分後', '4天14小時後', '4天12小時後']);
+
+    // 5. Dispose cleans up injected fork nodes and restores native visibility markers
+    runtime.dispose();
+    assert.equal(document.querySelectorAll('[data-agy-powertools-root="fork-ui"]').length, 0);
+    assert.equal(document.querySelectorAll('[data-agy-fork-replaced="true"]').length, 0);
+  } finally {
+    runtime.dispose();
   }
 });
