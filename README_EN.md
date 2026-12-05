@@ -29,6 +29,9 @@
 
 > Attaches to Antigravity 2.0 over the local debugging interface and reads local SQLite and JSONL session files in read-only mode. It does not patch client installation files or open external web pages.
 
+> [!IMPORTANT]
+> **Update Notice**: **Stage updates** are now **off by default** for new installations (existing saved user settings are preserved). You can toggle **Stage updates** anytime in **Powertools -> Settings -> Stats & Chat -> Conversation enhancements**.
+
 ---
 
 ## Screenshots
@@ -160,16 +163,9 @@ sh ./install.sh
 
 Reinstalling keeps your saved settings and does not force-close Antigravity. Restart Antigravity once you finish your current task; **Powertools** will appear in the left sidebar. On macOS, opening the original `Antigravity.app` automatically relaunches once with the debug flag when needed (or create a direct-launch app in `~/Applications` from Settings).
 
-### Updates and uninstall
+The direct launch app at `~/Applications/Antigravity (Powertools).app` uses `LSUIElement` to hide its own running Dock icon. If you pin the launcher, the original `Antigravity.app` appears as a separate running tile because macOS matches Dock tiles by bundle ID and the signed app retains its own bundle ID. To remove the launcher, choose **Delete launcher app** under **System** in **Settings**, or reveal it in Finder and drag it to the Trash.
 
-> [!IMPORTANT]
-> **Upgrading from v2.17.3 or earlier**: Because `v2.18.0+` introduced a top-level `mcp_config.json`, older local updaters reject in-app hot updates. Copy and send the prompt below to your Agent for a one-time overwrite upgrade (keeps all settings, accounts, and chat history; see [#193](https://github.com/WhiteBr1ck/agy-powertools/issues/193)). Cross-version validation and banner dismissal are permanently fixed in `v2.19.1+`:
->
-> ```text
-> Please overwrite-upgrade Agy Powertools to the latest version from https://github.com/WhiteBr1ck/agy-powertools . Read README_EN.md and docs/INSTALL_AGENT.md first, run the unified installer without force-closing Antigravity, preserve all existing settings, accounts, and chats, verify the installed version, and remind me to restart.
-> ```
->
-> Prefer a manual upgrade? Run `install.ps1` / `install.sh` above to overwrite-install once.
+### Updates and uninstall
 
 - **In-app updates**: Go to **Powertools -> Settings -> About -> Check for updates** and click **Install update**. Packages are SHA-256 verified and roll back automatically if startup fails.
 - **Uninstall**: Run `powershell -NoProfile -ExecutionPolicy Bypass -File .\uninstall.ps1` (Windows) or `sh ./uninstall.sh` (macOS / Linux / WSL2). Append `--keep-settings` to keep your preferences. Native chat history, accounts, and other plugins are untouched.
@@ -217,7 +213,7 @@ Every option applies live across the 6 categorized tabs in **Powertools -> Setti
 | Composer quota indicator | Off | Displays active model quota beside the context ring (`Auto`, `5h`, `Weekly`, or concentric `5h + Weekly`) |
 | Task progress / Show quota in Overview | On / Off | 3D particle orb (individually toggleable), 20-dot bar, live step checklist, and collapsible quota section in Overview |
 | Subagent stats / Turn duration / Footer | On / On / Off | Per-subagent telemetry, turn duration headers (click for tools), and optional reply footer stats |
-| Stage updates / Parallel search & read | On / Off | Short progress updates folded on completion; optional guidance to batch file searches and reads |
+| Stage updates / Parallel search & read | Off / Off | Short progress updates folded on completion; optional guidance to batch file searches and reads |
 | Full-text search in native picker | On | Searches message bodies, code blocks, and terminal commands inside the native search modal |
 | Branching / Edit / File menu / SSH paste | On | Native fork, inline edit, dynamic Open With file menu (`#L:C`), and `ssh` command paste parsing |
 | Auto-attach long pasted text | Off | Converts plain-text pastes above threshold (`1K-8K` chars) into private `.txt` attachments |
@@ -273,6 +269,33 @@ The extensions listed below are maintained and distributed independently by comm
 ---
 
 ## Changelog
+
+### v2.19.17
+
+**Reliability & Fixes**
+- `updater` Replace the Windows PowerShell `FindWindowSW` / `-EncodedCommand` update broker with a plain-text static batch script (`scripts/run-update-worker.cmd`) launched via `explorer.exe` with direct Node fallback, eliminating antivirus false positives (#382, #396).
+- `uninstall` Move PowerShell out of the plugin working directory before uninstalling (ConstrainedLanguage-safe), deregister `config.json` and `hooks.json` before directory cleanup, and gracefully prune unlocked files with clear guidance when a handle locks the folder on Windows.
+- `launcher` Apply `cleanGuiEnv` to `openLocalFile` and `openFileWithApp` so Electron editors such as VS Code no longer inherit `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS`, or `ANTIGRAVITY_CSRF_TOKEN` (#394).
+- `performance` Replace unconditional 4-second `ListConversations` polling in sidebar title auto-translation with `conversations/` watch + active-session event triggers for zero idle RPCs (#388); absorb PR #386 adding 4 MB surrogate-safe CDP reply chunking and `knownDataVersion` skip to fix skeleton hangs on very large histories (#387).
+- `outline` Restore hover tooltips on Antigravity's native `[data-testid="conversation-navigator"]` when narrow layouts disable native triggers without redrawing the rail, cleaning up automatically once native tooltips resume (#390).
+
+**Features & UX Polish**
+- `quota` Show compact reset countdowns beneath each progress bar in the sidebar Quick Account Switcher and right-align offline "Updated" timestamps on the email row (#393); add the portable **Hide Claude / GPT quota** toggle (with a native Gemini star icon toggle in the switcher and Quotas toolbar) that expands Gemini 5H and weekly quotas side by side across multi-account views.
+
+### v2.19.16
+
+**Defaults & Important Changes**
+- `settings` **Stage updates** (along with parallel search rules and context target override) are now off by default for new installs and resets while preserving existing saved user settings. Removed the legacy bundled `rules/AGENTS.md` file and toggle.
+
+**New Features**
+- `export` Add **Export Markdown** modal (with optional tool calls and thinking blocks, `.md` download, and clipboard copy) and **Copy conversation path** to the sidebar conversation context menu (#282, #361, PR #363).
+
+**Compatibility & Fixes**
+- `i18n` Complete 13-language coverage for Antigravity v2.37 and v2.38 Settings, context menus, and tooltips (#349, PR #350 and #365); fix `TreeWalker` pruning that skipped `<input>` and `<textarea>` placeholders (#384) and fast-path skip Powertools roots to eliminate Settings lag.
+- `composer` Fix >20 MB large-file drop and paste routing, restore dictation OAuth scopes, and clean up standalone dictation tokens on switch (PR #343); align Antigravity v2.38 sidebar icon and text layout (PR #376); improve long-conversation intent prediction plus GPT-5.5/5.6/6.x lightweight effort and Gemini 4 `xhigh` reasoning support (#374, #358, PR #357 and #359).
+- `lifecycle` Support symlinked `.gemini` and `antigravity` roots with `EXDEV`-safe backup, install, and rollback (#336, PR #353); document macOS direct-launch icon usage and removal (#378).
+- `accounts` Add JWT email fallback recognition and 13-language login-screen manual recovery for the previous working account (#367, PR #368); fix SSH remote TPS and context capacity telemetry fallbacks (#373).
+- `ui` Filter Pricing dynamically by live models and auto-hide expired API promo toggles, polish native pill search bars without inner blue focus rings, apply fixed table row heights, and hide finished unattributed subagents in Overview (with a **Clear unattributed** action in the subagent workspace).
 
 ### v2.19.15
 

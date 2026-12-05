@@ -1,18 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { renameSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
-import { pricedSession, startNativeIntegration } from '../lib/native-host.mjs';
+import { CDP_REPLY_CHUNK_CHARS, pricedSession, sendHostReply, startNativeIntegration } from '../lib/native-host.mjs';
 
 const origin = 'https://127.0.0.1:54999';
 const fileMethods = ['open', 'openWithList', 'openWith', 'reveal', 'copy', 'path', 'attach'];
 const pasteBinding = '__agyPowertoolsPasteHost';
 const pasteMethod = 'file.savePastedText';
 
-async function startHost(t, { evaluateProbe, platform = process.platform, env = {}, settings = {}, options = {} }) {
+async function startHost(t, { evaluateProbe, evaluate, platform = process.platform, env = {}, settings = {}, options = {} }) {
   const dataDir = mkdtempSync(join(tmpdir(), 'agy-host-security-'));
   const portFile = join(dataDir, 'DevToolsActivePort');
   const localFile = join(dataDir, 'Downloads sample.png');
@@ -22,6 +22,7 @@ async function startHost(t, { evaluateProbe, platform = process.platform, env = 
   t.mock.method(globalThis, 'fetch', async () => ({ json: async () => [target] }));
   const calls = [];
   const replies = new Map();
+  const replyChunks = new Map();
   let receive;
   let closed = false;
   let requestId = 0;
@@ -60,6 +61,25 @@ async function startHost(t, { evaluateProbe, platform = process.platform, env = 
             __agyPowertoolsReceive: (id, value) => replies.set(id, JSON.parse(JSON.stringify(value)))
           });
         }
+        if (method === 'Runtime.evaluate' && params.expression.startsWith('globalThis.__agyPowertoolsReceiveChunk?.(')) {
+          let chunkResult = 'ok';
+          runInNewContext(params.expression, {
+            __agyPowertoolsReceiveChunk: (id, index, total, chunk) => {
+              if (index < 0) { replyChunks.delete(id); chunkResult = 'abort'; return 'abort'; }
+              let slot = replyChunks.get(id);
+              if (!slot || slot.total !== total) { slot = { total, received: 0, parts: new Array(total) }; replyChunks.set(id, slot); }
+              if (slot.parts[index] === undefined) slot.received += 1;
+              slot.parts[index] = chunk;
+              if (slot.received >= slot.total) {
+                replyChunks.delete(id);
+                replies.set(id, JSON.parse(slot.parts.join('')));
+              }
+              return 'ok';
+            }
+          });
+          return { result: { value: chunkResult } };
+        }
+        if (method === 'Runtime.evaluate' && evaluate) return { result: { value: evaluate(params) } };
         return { result: { value: false } };
       }
     })
@@ -338,4 +358,317 @@ test('Issue #264: pricedSession computes cacheSavingsUsd and multi-model breakdo
   const singlePriced = pricedSession(singleParsed, rates, { pricingMode: 'standard' });
   assert.deepEqual(singlePriced.modelBreakdown, []);
   assert.equal(singlePriced.cacheSavingsUsd, 0);
+});
+
+test('Issue #282: session.exportMarkdown RPC validates conversationId, exports local & SSH transcripts without writing to disk', async t => {
+  const appDataDir = mkdtempSync(join(tmpdir(), 'agy-host-export-md-'));
+  const previous = process.env.ANTIGRAVITY_APP_DATA_DIR;
+  process.env.ANTIGRAVITY_APP_DATA_DIR = appDataDir;
+  t.after(() => {
+    if (previous === undefined) delete process.env.ANTIGRAVITY_APP_DATA_DIR;
+    else process.env.ANTIGRAVITY_APP_DATA_DIR = previous;
+    rmSync(appDataDir, { recursive: true, force: true });
+  });
+
+  const cid = 'conv-export-282';
+  const brainDir = join(appDataDir, 'brain', cid);
+  const logs = join(brainDir, '.system_generated', 'logs');
+  mkdirSync(logs, { recursive: true });
+  writeFileSync(join(logs, 'transcript.jsonl'), [
+    JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: '2026-05-03T01:00:00Z', content: 'Summarize build steps' }),
+    JSON.stringify({
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-05-03T01:00:01Z',
+      model: 'Gemini 4 Neon (High)',
+      input_tokens: 150,
+      output_tokens: 80,
+      thinking: 'Inspect package scripts first.',
+      content: 'Run `npm test` to verify everything.',
+      tool_calls: [{ name: 'read_file', args: { Path: 'package.json' } }]
+    }),
+    JSON.stringify({ step_index: 2, type: 'GENERIC', created_at: '2026-05-03T01:00:02Z', content: 'ok' })
+  ].join('\n') + '\n');
+
+  const { rpc } = await startHost(t, {
+    evaluateProbe: () => ({ result: { value: { isHub: true } } })
+  });
+
+  // 1. Valid local conversation export (default + with tools & thinking)
+  const cleanRes = await rpc('session.exportMarkdown', undefined, { conversationId: cid, title: 'Build Guide' });
+  assert.equal(cleanRes.ok, true);
+  assert.equal(cleanRes.turnCount, 1);
+  assert.match(cleanRes.filename, /^Build-Guide-\d{8}-\d{4}\.md$/);
+  assert.ok(cleanRes.markdown.includes('# Build Guide'));
+  assert.ok(cleanRes.markdown.includes('Run `npm test` to verify everything.'));
+  assert.equal(cleanRes.markdown.includes('### Tools'), false);
+  assert.equal(cleanRes.markdown.includes('<details><summary>Thinking</summary>'), false);
+
+  const fullRes = await rpc('session.exportMarkdown', undefined, {
+    conversationId: cid,
+    includeTools: true,
+    includeThinking: true,
+    title: 'Build Guide'
+  });
+  assert.equal(fullRes.ok, true);
+  assert.ok(fullRes.markdown.includes('### Tools'));
+  assert.ok(fullRes.markdown.includes('`read_file`'));
+  assert.ok(fullRes.markdown.includes('<details><summary>Thinking</summary>\n\nInspect package scripts first.\n\n</details>'));
+
+  const pathFor = conversationId => rpc('session.conversationPath', undefined, { conversationId });
+  assert.equal((await pathFor(cid)).path, join(logs, 'transcript.jsonl'));
+  renameSync(join(logs, 'transcript.jsonl'), join(logs, 'transcript_full.jsonl'));
+  assert.equal((await pathFor(cid)).path, join(logs, 'transcript_full.jsonl'));
+  assert.equal((await pathFor('missing-transcript')).path, join(appDataDir, 'brain', 'missing-transcript', '.system_generated', 'logs'));
+  assert.equal((await pathFor('../escape')).errorCode, 'INVALID_CONVERSATION_ID');
+
+  // Never writes any exported file into brain/scratch on disk
+  assert.deepEqual(readdirSync(brainDir), ['.system_generated']);
+
+  // 2. Rejects missing or invalid conversationId strictly
+  for (const badId of [undefined, '', '  ', '../etc/passwd', 'conv/sub', 'conv\\sub', 'conv id', 12345]) {
+    const res = await rpc('session.exportMarkdown', undefined, { conversationId: badId });
+    assert.ok(res.error, `expected rejection for ${JSON.stringify(badId)}`);
+    assert.equal(res.errorCode, 'INVALID_CONVERSATION_ID');
+  }
+
+  // 3. Rejects missing conversation with EMPTY_CONVERSATION
+  const missing = await rpc('session.exportMarkdown', undefined, { conversationId: 'does-not-exist-282' });
+  assert.ok(missing.error);
+  assert.equal(missing.errorCode, 'EMPTY_CONVERSATION');
+
+  // 4. SSH remote window routes session.exportMarkdown through remoteTelemetry.exportMarkdown
+  const remoteCalls = [];
+  const sshHostState = await startHost(t, {
+    evaluateProbe: () => ({ result: { value: { isHub: true, sshKind: 'ssh', sshHost: 'prod-box' } } }),
+    options: {
+      remoteTelemetry: {
+        resolveConnection: host => ({ host, configFile: '' }),
+        async conversationPath(host, { conversationId }) {
+          assert.equal(host.host, 'prod-box');
+          return { ok: true, path: `/home/test/brain/${conversationId}/transcript_full.jsonl` };
+        },
+        async exportMarkdown(host, params) {
+          remoteCalls.push({ host, params });
+          return { ok: true, filename: 'remote-20260503-0907.md', markdown: '# Remote\n\n## User\n\nHi\n', turnCount: 1 };
+        },
+        async close() {}
+      }
+    }
+  });
+  const remoteRes = await sshHostState.rpc('session.exportMarkdown', undefined, {
+    conversationId: 'remote-conv-1',
+    includeTools: true,
+    includeThinking: false,
+    title: 'Remote Chat'
+  });
+  assert.equal(remoteRes.ok, true);
+  assert.equal(remoteRes.filename, 'remote-20260503-0907.md');
+  const remotePath = await sshHostState.rpc('session.conversationPath', undefined, { conversationId: 'remote-conv-1' });
+  assert.equal(remotePath.path, '/home/test/brain/remote-conv-1/transcript_full.jsonl');
+  assert.equal(remoteCalls.length, 1);
+  assert.equal(remoteCalls[0].host.host, 'prod-box');
+  assert.deepEqual(remoteCalls[0].params, {
+    conversationId: 'remote-conv-1',
+    includeTools: true,
+    includeThinking: false,
+    title: 'Remote Chat'
+  });
+});
+
+test('previous account RPC permits only explicit recovery from a signed-out auth route', async t => {
+  const account = { id: 'previous', email: 'previous@example.com' };
+  const restored = [];
+  const pending = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  t.after(() => pending.resolve({ ok: true }));
+  const location = { origin, pathname: '/c/loading' };
+  let email = '';
+  const { rpc } = await startHost(t, {
+    evaluateProbe: () => ({ result: { value: { isHub: true } } }),
+    evaluate: ({ expression }) => runInNewContext(expression, {
+      location, __agyNativeAdapter: { capabilities: () => ({ email }) }
+    }),
+    settings: { multiAccount: true },
+    options: { accountsStore: {
+      previousWorkingAccount: () => account,
+      restorePreviousAccount(id) { restored.push(id); started.resolve(); return pending.promise; }
+    } }
+  });
+  assert.deepEqual(await rpc('accounts.previousWorking'), { account: null });
+  assert.equal((await rpc('accounts.restorePrevious', undefined, { accountId: account.id })).ok, false);
+  location.pathname = '/onboarding';
+  email = 'active@example.com';
+  assert.deepEqual(await rpc('accounts.previousWorking'), { account: null });
+  email = '';
+  assert.deepEqual(await rpc('accounts.previousWorking'), { account });
+  assert.deepEqual(restored, []);
+  const first = rpc('accounts.restorePrevious', undefined, { accountId: account.id });
+  await Promise.race([started.promise, first.then(result => assert.fail(JSON.stringify(result)))]);
+  try {
+    assert.match((await rpc('accounts.restorePrevious', undefined, { accountId: account.id })).error, /正在切换账号/);
+  } finally {
+    pending.resolve({ ok: true });
+  }
+  assert.equal((await first).ok, true);
+  assert.deepEqual(restored, [account.id]);
+});
+
+test('sendHostReply keeps small replies inline, splits large replies on surrogate boundaries, and handles abort/errors', async () => {
+  assert.equal(CDP_REPLY_CHUNK_CHARS, 4 * 1024 * 1024);
+
+  const inlineCalls = [];
+  const inlineRes = await sendHostReply(
+    { send: async (method, params) => { inlineCalls.push({ method, params }); return { result: { value: false } }; } },
+    7, 42, { ok: true, label: 'small' }, { chunkChars: 128 }
+  );
+  assert.deepEqual(inlineRes, { chunked: false, chunks: 1, aborted: false });
+  assert.equal(inlineCalls.length, 1);
+  assert.equal(inlineCalls[0].method, 'Runtime.evaluate');
+  assert.equal(inlineCalls[0].params.contextId, 7);
+  assert.equal(inlineCalls[0].params.expression, 'globalThis.__agyPowertoolsReceive?.(42,{"ok":true,"label":"small"})');
+
+  const payload = { ok: true, text: '前缀中文🚀后缀内容', items: ['a', 'b', 'c'] };
+  const serialized = JSON.stringify(payload);
+  const emojiOffset = serialized.indexOf('\uD83D\uDE80');
+  assert.ok(emojiOffset > 0);
+  const splitInsideSurrogate = emojiOffset + 1;
+  const receivedChunks = [];
+  const chunkRes = await sendHostReply(
+    {
+      send: async (method, params) => {
+        assert.equal(method, 'Runtime.evaluate');
+        assert.equal(params.returnByValue, true);
+        runInNewContext(params.expression, {
+          __agyPowertoolsReceiveChunk: (id, index, total, chunk) => {
+            receivedChunks.push({ id, index, total, chunk });
+          }
+        });
+        return { result: { value: false } };
+      }
+    },
+    9, 100, payload, { chunkChars: splitInsideSurrogate }
+  );
+  assert.equal(chunkRes.chunked, true);
+  assert.equal(chunkRes.aborted, false);
+  assert.equal(chunkRes.chunks, receivedChunks.length);
+  assert.ok(receivedChunks.length >= 2);
+  for (const part of receivedChunks) {
+    assert.equal(part.id, 100);
+    assert.equal(part.total, receivedChunks.length);
+    const tail = part.chunk.charCodeAt(part.chunk.length - 1);
+    const head = part.chunk.charCodeAt(0);
+    assert.equal(tail >= 0xD800 && tail <= 0xDBFF, false);
+    assert.equal(head >= 0xDC00 && head <= 0xDFFF, false);
+  }
+  assert.deepEqual(JSON.parse(receivedChunks.map(part => part.chunk).join('')), payload);
+
+  const abortCalls = [];
+  const abortRes = await sendHostReply(
+    {
+      send: async (_method, params) => {
+        abortCalls.push(params.expression);
+        return { result: { value: abortCalls.length === 2 ? 'abort' : 'ok' } };
+      }
+    },
+    3, 101, { data: 'x'.repeat(80) }, { chunkChars: 16 }
+  );
+  assert.deepEqual(abortRes, { chunked: true, chunks: 2, aborted: true });
+  assert.equal(abortCalls.length, 2);
+
+  const failCalls = [];
+  await assert.rejects(
+    () => sendHostReply(
+      {
+        send: async (_method, params) => {
+          failCalls.push(params.expression);
+          if (failCalls.length === 2) throw new Error('cdp write failed');
+          return { result: { value: 'ok' } };
+        }
+      },
+      3, 102, { data: 'y'.repeat(80) }, { chunkChars: 16 }
+    ),
+    /cdp write failed/
+  );
+  assert.equal(failCalls.length, 3);
+  assert.equal(failCalls[2], 'globalThis.__agyPowertoolsReceiveChunk?.(102,-1,0,"")');
+
+  const circular = {};
+  circular.self = circular;
+  let fallbackReply;
+  await sendHostReply(
+    {
+      send: async (_method, params) => {
+        runInNewContext(params.expression, {
+          __agyPowertoolsReceive: (_id, value) => { fallbackReply = value; }
+        });
+        return { result: { value: true } };
+      }
+    },
+    3, 103, circular, { chunkChars: 256 }
+  );
+  assert.equal(typeof fallbackReply?.error, 'string');
+  assert.ok(fallbackReply.error.length > 0);
+});
+
+test('dashboard RPC skips retransmitting row arrays when knownDataVersion matches and reloads on force or change', async t => {
+  const app = mkdtempSync(join(tmpdir(), 'agy-dash-version-'));
+  t.after(() => rmSync(app, { recursive: true, force: true }));
+  const env = { ANTIGRAVITY_USER_DATA_DIR: app, ANTIGRAVITY_APP_DATA_DIR: app, HOME: app, USERPROFILE: app };
+  let currentData = {
+    accountEmails: ['raw-leak@example.com'],
+    requests: [{ id: 'req-1', model: 'gemini-2.5-pro', timestampMs: 1_796_000_000_000, status: 'ok', inputTokens: 100, outputTokens: 50 }],
+    errors: [{ id: 'err-1', model: 'gemini-2.5-pro', timestampMs: 1_796_000_000_100, status: 'error', error: 'boom' }],
+    days: [{ day: '2026-12-05', requests: 1 }]
+  };
+  const { rpc } = await startHost(t, {
+    env,
+    settings: { includeCliUsage: false, includeSafetyMonitor: false },
+    evaluateProbe: () => ({ result: { value: { isHub: true, sshKind: 'ssh', sshHost: 'version-box' } } }),
+    options: {
+      remoteTelemetry: {
+        resolveConnection: host => ({ host, configFile: '' }),
+        async dashboard() { return currentData; },
+        async close() {}
+      }
+    }
+  });
+
+  const first = await rpc('dashboard', undefined, { force: false });
+  assert.equal(Number.isInteger(first.dataVersion), true);
+  assert.equal(first.unchanged, undefined);
+  assert.equal(first.requests.length, 1);
+  assert.equal(first.errors.length, 1);
+  assert.equal(first.days.length, 1);
+  assert.ok(Array.isArray(first.accountEmails));
+  assert.equal(first.accountEmails.includes('raw-leak@example.com'), false);
+
+  const second = await rpc('dashboard', undefined, { force: false, knownDataVersion: first.dataVersion });
+  assert.equal(second.unchanged, true);
+  assert.equal(second.dataVersion, first.dataVersion);
+  assert.equal(second.totalRequests, first.totalRequests);
+  assert.equal(second.totalErrors, first.totalErrors);
+  for (const key of ['requests', 'errors', 'accountEmails', 'days']) {
+    assert.equal(Object.hasOwn(second, key), false, `unchanged reply must omit ${key}`);
+  }
+
+  const forced = await rpc('dashboard', undefined, { force: true, knownDataVersion: first.dataVersion });
+  assert.equal(forced.unchanged, undefined);
+  assert.notEqual(forced.dataVersion, first.dataVersion);
+  assert.equal(forced.requests.length, 1);
+  assert.equal(forced.errors.length, 1);
+  assert.equal(forced.days.length, 1);
+
+  currentData = {
+    requests: [
+      ...currentData.requests,
+      { id: 'req-2', model: 'gemini-2.5-pro', timestampMs: 1_796_000_001_000, status: 'ok', inputTokens: 20, outputTokens: 10 }
+    ],
+    errors: [],
+    days: [{ day: '2026-12-05', requests: 2 }]
+  };
+  const updated = await rpc('dashboard', undefined, { force: false, knownDataVersion: forced.dataVersion });
+  assert.notEqual(updated.dataVersion, forced.dataVersion);
+  assert.equal(updated.unchanged, undefined);
+  assert.equal(updated.requests.length, 2);
 });

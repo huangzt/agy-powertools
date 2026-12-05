@@ -1,10 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
+import fs, { appendFileSync, copyFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, utimesSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { parseSessionData } from '../lib/session-parser.mjs';
+import {
+  buildExportFilename,
+  exportConversationMarkdown,
+  exportTranscript,
+  formatConversationMarkdown,
+  listRecentConversations,
+  parseSessionData,
+  resolveIntentTurns,
+  wrapCodeFence
+} from '../lib/session-parser.mjs';
 import { readDatabase } from '../lib/database.mjs';
 import { pricedSession } from '../lib/native-host.mjs';
 
@@ -87,8 +97,8 @@ function fixture(t, steps, seed, { withPayload = false } = {}) {
       }
       const step = db.prepare('INSERT INTO steps (idx, step_type, status, metadata) VALUES (?, ?, 3, ?)');
       const gen = db.prepare('INSERT INTO gen_metadata VALUES (?, ?)');
-      const contextGen = (idx, { used = 0, refs = [], usage = [], error = '', model = neon, ttft, stream, executionId = '' }) => {
-        const context = pack(uint(1, used), uint(4, 512000));
+      const contextGen = (idx, { used = 0, refs = [], usage = [], error = '', model = neon, ttft, stream, max = 512000, executionId = '' }) => {
+        const context = pack(uint(1, used), ...(max ? [uint(4, max)] : []));
         const chat = pack(field(21, model), field(9, field(10, context)),
           ...(usage.length ? [field(4, pack(...usage))] : []),
           ...(ttft == null ? [] : [field(11, uint(1, ttft))]),
@@ -108,7 +118,9 @@ function fixture(t, steps, seed, { withPayload = false } = {}) {
         checkpoint(idx);
         db.prepare('UPDATE steps SET step_payload = ? WHERE idx = ?').run(field(30, field(5, summary)), idx);
       };
-      seed({ chat, checkpoint, contextGen, checkpointSummary });
+      const stepTiming = (idx, { firstVisible, finished }) => step.run(idx, 15, pack(time(idx),
+        field(6, uint(1, epoch + firstVisible)), field(7, uint(1, epoch + finished))));
+      seed({ chat, checkpoint, contextGen, checkpointSummary, stepTiming });
     } finally {
       db.close();
     }
@@ -455,4 +467,261 @@ test('parseSessionData latestTps ignores trailing zero-output aborted requests',
   const parsed = parseSessionData('zero-tps-conv', { appDataDir: root, includeSessions: false });
   assert.equal(parsed.telemetry.latestTps, 100);
   assert.equal(parsed.telemetry.tps, 100);
+});
+
+test('Issue #282: buildExportFilename sanitizes illegal characters, reserved names, and length cleanly', () => {
+  const fixedNow = new Date(2026, 4, 3, 9, 7);
+  assert.equal(
+    buildExportFilename('Fix: Bug <1> / "OAuth"?*\\|', 'conv-1', fixedNow),
+    'Fix-Bug-1-OAuth-20260503-0907.md'
+  );
+  assert.equal(
+    buildExportFilename('  \x00\x07<>:"/\\|?*..\nsecond line  ', 'conv_42', fixedNow),
+    'conv_42-20260503-0907.md'
+  );
+  assert.equal(
+    buildExportFilename('', '', fixedNow),
+    'conversation-20260503-0907.md'
+  );
+  assert.equal(
+    buildExportFilename('CON', 'conv-con', fixedNow),
+    'chat-CON-20260503-0907.md'
+  );
+  const longName = buildExportFilename('🚀'.repeat(80), 'conv-emoji', fixedNow);
+  assert.ok(longName.endsWith('-20260503-0907.md'));
+  assert.equal(Array.from(longName.slice(0, -'-20260503-0907.md'.length)).length, 64);
+  assert.equal(/[\uD800-\uDFFF]/.test(longName.replace(/\p{Emoji}/gu, '')), false);
+  const traversal = buildExportFilename('foo/../../etc/passwd', 'conv-tr', fixedNow);
+  assert.equal(traversal.includes('..'), false);
+  assert.equal(/[<>:"/\\|?*\x00-\x1f\x7f]/.test(traversal), false);
+});
+
+test('Issue #282: formatConversationMarkdown and exportConversationMarkdown handle default, tools, thinking, nested fences, and full transcript hydration', t => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-export-md-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const logs = join(root, 'brain', 'conv-282', '.system_generated', 'logs');
+  mkdirSync(logs, { recursive: true });
+  mkdirSync(join(root, 'conversations'), { recursive: true });
+
+  const compactSteps = [
+    {
+      step_index: 0,
+      type: 'USER_INPUT',
+      created_at: '2026-05-03T01:00:00Z',
+      content: '<USER_REQUEST>Explain fences\n```js\nconst broken = true;</USER_REQUEST>',
+      truncated_fields: ['content']
+    },
+    {
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-05-03T01:00:01Z',
+      model: neon,
+      input_tokens: 400,
+      cache_read_tokens: 1200,
+      output_tokens: 250,
+      thinking: 'truncated thought...',
+      content: 'Let me inspect the script.',
+      truncated_fields: ['thinking'],
+      tool_calls: [
+        { name: 'read_file', args: { Path: 'lib/session-parser.mjs' } },
+        { name: 'run_command', args: { CommandLine: 'printf "```md\\nhi\\n```"\necho done' } }
+      ]
+    },
+    {
+      step_index: 2,
+      type: 'GENERIC',
+      created_at: '2026-05-03T01:00:02Z',
+      status: 'DONE',
+      content: 'Created At: 2026-05-03T01:00:01.000Z\nCompleted At: 2026-05-03T01:00:01.500Z\nfile contents'
+    },
+    {
+      step_index: 3,
+      type: 'GENERIC',
+      created_at: '2026-05-03T01:00:04Z',
+      status: 'DONE',
+      content: 'Created At: 2026-05-03T01:00:02.000Z\nCompleted At: 2026-05-03T01:00:04.000Z\nCommand exited with code 0'
+    },
+    {
+      step_index: 4,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-05-03T01:00:05Z',
+      model: neon,
+      input_tokens: 100,
+      cache_read_tokens: 1500,
+      output_tokens: 300,
+      thinking: 'Verify closing </details> safety and unclosed fence:\n```ts\nconst x = 1;',
+      content: 'Here is the clean answer:\n\n- Step one\n- Step two\n\n```js\nconsole.log("ok");\n```'
+    }
+  ];
+  const fullSteps = compactSteps.map(s => {
+    if (s.step_index === 0) {
+      return { ...s, content: '<USER_REQUEST>Explain fences\n\n```js\nconst unclosed = true;</USER_REQUEST>' };
+    }
+    if (s.step_index === 1) {
+      return { ...s, thinking: 'Full untruncated reasoning from transcript_full.jsonl.' };
+    }
+    return s;
+  });
+  writeFileSync(join(logs, 'transcript.jsonl'), compactSteps.map(s => JSON.stringify(s)).join('\n') + '\n');
+  writeFileSync(join(logs, 'transcript_full.jsonl'), fullSteps.map(s => JSON.stringify(s)).join('\n') + '\n');
+
+  const fixedNow = new Date(2026, 4, 3, 9, 7);
+  const forbiddenDot = /[\u00b7\u2022\u2027\u30fb]/u;
+
+  // 1. Default export: clean body, no tools, no thinking, zero forbidden middle dots, unclosed fence closed safely
+  const baseRes = exportConversationMarkdown('conv-282', { appDataDir: root, now: fixedNow, title: 'Fence & Export Test' });
+  assert.equal(baseRes.ok, true);
+  assert.equal(baseRes.turnCount, 1);
+  assert.equal(baseRes.filename, 'Fence-&-Export-Test-20260503-0907.md');
+  assert.equal(forbiddenDot.test(baseRes.markdown), false);
+  assert.ok(baseRes.markdown.startsWith('# Fence & Export Test\n\nExported: 2026-05-03 09:07 | '));
+  assert.ok(baseRes.markdown.includes('Turns: 1'));
+  assert.ok(baseRes.markdown.includes('Tokens: 3,750'));
+  assert.ok(baseRes.markdown.includes('## User\n\nExplain fences\n\n```js\nconst unclosed = true;\n```'));
+  assert.ok(baseRes.markdown.includes('## Assistant'));
+  assert.ok(baseRes.markdown.includes('- Step one\n- Step two'));
+  assert.ok(baseRes.markdown.includes('```js\nconsole.log("ok");\n```'));
+  assert.equal(baseRes.markdown.includes('### Tools'), false);
+  assert.equal(baseRes.markdown.includes('<details><summary>Thinking</summary>'), false);
+  assert.equal(baseRes.markdown.includes('Turn 1 | Duration:'), false);
+
+  // 2. includeTools: true adds tool summaries (with 4-backtick outer fence for multiline command containing ```) and per-turn stats
+  const toolsRes = exportConversationMarkdown('conv-282', { appDataDir: root, now: fixedNow, includeTools: true });
+  assert.equal(forbiddenDot.test(toolsRes.markdown), false);
+  assert.ok(toolsRes.markdown.includes('### Tools'));
+  assert.ok(toolsRes.markdown.includes('`read_file` (ok, 500ms): `lib/session-parser.mjs`'));
+  assert.ok(toolsRes.markdown.includes('`run_command` (ok, 2.0s):\n\n````\nprintf "```md\\nhi\\n```"\necho done\n````'));
+  assert.ok(toolsRes.markdown.includes('> Turn 1 | Duration: 4.0s | Tokens: 3,750 (in: 500, cache: 2,700, out: 550)'));
+  assert.equal(toolsRes.markdown.includes('<details><summary>Thinking</summary>'), false);
+
+  // 3. includeThinking: true hydrates full thinking, escapes </details>, and closes unbalanced fences inside <details>
+  const thinkRes = exportConversationMarkdown('conv-282', { appDataDir: root, now: fixedNow, includeThinking: true });
+  assert.equal(forbiddenDot.test(thinkRes.markdown), false);
+  assert.ok(thinkRes.markdown.includes('<details><summary>Thinking</summary>\n\nFull untruncated reasoning from transcript_full.jsonl.'));
+  assert.ok(thinkRes.markdown.includes('Verify closing &lt;/details&gt; safety and unclosed fence:\n```ts\nconst x = 1;\n```\n\n</details>'));
+  assert.equal(thinkRes.markdown.includes('### Tools'), false);
+
+  // 4. wrapCodeFence chooses longer outer fence dynamically
+  assert.equal(wrapCodeFence('plain', 'txt'), '```txt\nplain\n```');
+  assert.equal(wrapCodeFence('inner ```js\nx\n```', 'md'), '````md\ninner ```js\nx\n```\n````');
+  assert.equal(wrapCodeFence('````deep````'), '`````\n````deep````\n`````');
+
+  // 5. Direct formatConversationMarkdown works with lightweight parseSessionData fallback too
+  const lightParsed = parseSessionData('conv-282', { appDataDir: root, includeSessions: false });
+  const lightMd = formatConversationMarkdown(lightParsed, { now: fixedNow });
+  assert.ok(lightMd.includes('## User') && lightMd.includes('## Assistant'));
+  assert.equal(forbiddenDot.test(lightMd), false);
+
+  // 6. Invalid IDs & missing conversations reject cleanly; legacy exportTranscript stays intact
+  assert.throws(() => exportConversationMarkdown('../escape', { appDataDir: root }), err => err.code === 'INVALID_CONVERSATION_ID');
+  assert.throws(() => exportConversationMarkdown('missing-conv', { appDataDir: root }), err => err.code === 'EMPTY_CONVERSATION');
+  const legacy = exportTranscript('conv-282', 1, { appDataDir: root });
+  assert.equal(legacy.turnNumber, 1);
+  assert.ok(legacy.markdownTranscript.includes('# 会话上下文'));
+});
+
+test('Markdown export falls back to a full transcript when the compact file is missing or corrupt', t => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-export-full-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const logs = join(root, 'brain', 'export-fixture', '.system_generated', 'logs');
+  mkdirSync(logs, { recursive: true });
+  const full = join(logs, 'transcript_full.jsonl');
+  const compact = join(logs, 'transcript.jsonl');
+  const lines = [
+    { step_index: 0, type: 'USER_INPUT', content: 'A full transcript' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', content: 'Recovered Markdown' }
+  ].map(step => JSON.stringify(step)).join('\n');
+  writeFileSync(full, lines);
+  const exportMd = () => exportConversationMarkdown('export-fixture', { appDataDir: root });
+  assert.match(exportMd().markdown, /Recovered Markdown/);
+  writeFileSync(compact, 'invalid json\n{"type":"USER_INPUT","content":{}}');
+  assert.match(exportMd().markdown, /Recovered Markdown/);
+  fs.unlinkSync(full);
+  fs.truncateSync(compact, 32 * 1024 * 1024 + 1);
+  assert.throws(exportMd, { code: 'TRANSCRIPT_TOO_LARGE' });
+});
+
+test('Markdown export refuses transcript symlinks and rejects growth past the read cap', t => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-export-cap-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const logs = join(root, 'brain', 'export-cap', '.system_generated', 'logs');
+  mkdirSync(logs, { recursive: true });
+  const compact = join(logs, 'transcript.jsonl');
+  const outside = join(root, 'outside.jsonl');
+  const input = '{"step_index":0,"type":"USER_INPUT","content":"Hello"}\n';
+  const exportMd = () => exportConversationMarkdown('export-cap', { appDataDir: root });
+  writeFileSync(outside, input);
+  try {
+    fs.symlinkSync(outside, compact, 'file');
+  } catch (error) {
+    if (!['EPERM', 'EACCES'].includes(error.code)) throw error;
+    t.diagnostic('File symlinks unavailable on this host');
+  }
+  if (fs.existsSync(compact)) {
+    assert.throws(exportMd, { code: 'EMPTY_CONVERSATION' });
+    fs.unlinkSync(compact);
+  }
+  writeFileSync(compact, input);
+  const read = fs.readSync;
+  let requested = 0;
+  const spy = t.mock.method(fs, 'readSync', (...args) => {
+    requested += args[3];
+    fs.truncateSync(compact, 32 * 1024 * 1024 + 1);
+    return Reflect.apply(read, fs, args);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.throws(exportMd, { code: 'TRANSCRIPT_TOO_LARGE' });
+    assert.equal(requested, Buffer.byteLength(input));
+  } finally {
+    spy.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test('SQLite step timings and established capacity fill missing remote generation metadata', t => {
+  const parsed = fixture(t, [[0, 'USER_INPUT', 'prompt'], [1, 'PLANNER_RESPONSE', 'first'], [2, 'PLANNER_RESPONSE', 'second']],
+    ({ contextGen, stepTiming }) => {
+      contextGen(1, { refs: [1], used: 50_000, usage: [uint(2, 50_000), uint(3, 240)] });
+      contextGen(2, { refs: [2], used: 72_700, max: 0, usage: [uint(2, 72_700), uint(3, 360)] });
+      stepTiming(1, { firstVisible: 3, finished: 7 });
+      stepTiming(2, { firstVisible: 8, finished: 8 });
+    })();
+  assert.deepEqual(parsed.requests.map(({ tps, tpsMode, durationMs, ttftMs }) => ({ tps, tpsMode, durationMs, ttftMs })), [
+    { tps: 60, tpsMode: 'stream', durationMs: 6000, ttftMs: 2000 },
+    { tps: 60, tpsMode: 'whole', durationMs: 6000, ttftMs: 6000 }
+  ]);
+  assert.equal(parsed.turns[0].tps, 60);
+  assert.equal(parsed.telemetry.latestTps, 60);
+  assert.equal(parsed.contextWindow.maxTokens, 512_000);
+  assert.equal(parsed.contextWindow.usedPercent, 14.2);
+});
+
+test('intent transcript tail supersedes stale virtualized turns and falls back safely', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-intent-tail-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const logs = join(root, 'brain', 'intent', '.system_generated', 'logs');
+  mkdirSync(logs, { recursive: true });
+  const main = join(logs, 'transcript.jsonl');
+  const full = join(logs, 'transcript_full.jsonl');
+  const line = (step_index, type, content) => JSON.stringify({ step_index, type, content }) + '\n';
+  const earlier = line(1, 'USER_INPUT', 'Earlier prompt') + line(2, 'PLANNER_RESPONSE', 'Earlier reply');
+  const latest = line(3, 'USER_INPUT', '') + line(4, 'PLANNER_RESPONSE', 'Reply describing the image');
+  const dom = [{ user: 'Earlier prompt', assistant: 'Earlier reply', stepIndex: 1 }];
+  assert.strictEqual(await resolveIntentTurns('intent', dom, root), dom);
+  writeFileSync(main, earlier);
+  writeFileSync(full, 'x'.repeat(260 * 1024) + '\n' + earlier + latest);
+  assert.deepEqual((await resolveIntentTurns('intent', dom, root)).at(-1),
+    { user: '', assistant: 'Reply describing the image', stepIndex: 3 });
+  const freshDom = [{ user: 'Unsaved prompt', assistant: 'Unsaved reply', stepIndex: 5 }];
+  assert.strictEqual(await resolveIntentTurns('intent', freshDom, root), freshDom);
+  appendFileSync(full, line(5, 'USER_INPUT', 'Newest prompt'));
+  assert.deepEqual((await resolveIntentTurns('intent', dom, root)).at(-1), { user: 'Newest prompt', assistant: '', stepIndex: 5 });
+  assert.strictEqual(await resolveIntentTurns('../intent', dom, root), dom);
+  rmSync(main);
+  symlinkSync(full, main, 'file');
+  const tailOnly = join(root, 'tail-only');
+  mkdirSync(join(tailOnly, 'brain'), { recursive: true });
+  symlinkSync(join(root, 'brain', 'intent'), join(tailOnly, 'brain', 'intent'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.strictEqual(await resolveIntentTurns('intent', dom, tailOnly), dom);
 });

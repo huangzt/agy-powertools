@@ -685,7 +685,7 @@ test('an update rolls back when the renderer is healthy but the candidate sideca
     }
   }), error => error.rolledBack === true && /新版本未能正常启动/.test(error.message));
   assert.equal(verifyRenderer.mock.callCount(), 1);
-  assert.equal(updateStatus(home).status, 'rolled-back');
+  assert.equal((await updateStatus(home)).status, 'rolled-back');
   assert.equal(JSON.parse(readFileSync(join(paths.installed, 'plugin.json'), 'utf8')).version, previous.version);
   assert.equal(JSON.parse(readFileSync(paths.config, 'utf8')).plugins['agy-powertools'].enabled, true);
   assert.equal(existsSync(job), false);
@@ -762,34 +762,63 @@ function workerFixture(t) {
   return { home, paths, planPath, plan, job };
 }
 
-test('Windows update delegates to desktop Explorer, checks broker ancestry and waits for the matching ready file', async t => {
+test('Windows update launches static cmd via Explorer with Node fallback and waits for the matching ready file', async t => {
   const { home, planPath, job, plan } = workerFixture(t);
+  const bootstrapScripts = join(job, 'bootstrap', 'scripts');
+  mkdirSync(bootstrapScripts, { recursive: true });
+  const scriptPath = join(bootstrapScripts, 'update-worker.mjs');
+  const cmdPath = join(bootstrapScripts, 'run-update-worker.cmd');
+  writeFileSync(scriptPath, '');
+  writeFileSync(cmdPath, '@echo off\r\n');
+
+  // 1. Stale ready nonce times out across explorer-cmd and node-worker fallback without touching PowerShell
+  const calls = [];
   const spawnProcess = (command, args, options) => {
-    assert.match(command, /powershell\.exe$/i);
+    calls.push({ command, args, options });
+    assert.doesNotMatch(command, /powershell/i);
     assert.equal(options.windowsHide, true);
-    const delegate = Buffer.from(args.at(-1), 'base64').toString('utf16le');
-    assert.match(delegate, /FindWindowSW[\s\S]*Document\.Application\.ShellExecute/);
-    const encoded = delegate.match(/-EncodedCommand ([A-Za-z0-9+/=]+)/)[1];
-    const broker = Buffer.from(encoded, 'base64').toString('utf16le');
-    assert.match(broker, /ParentProcessId[\s\S]*throw 'Windows update broker was not created by desktop Explorer'[\s\S]*Start-Process/);
-    assert.match(broker, /WaitForExit\(\)[\s\S]*--recover/);
+    assert.equal(options.detached, true);
     const child = new EventEmitter();
     child.unref = () => {};
     queueMicrotask(() => child.emit('exit', 0));
     return child;
   };
-  const launch = () => launchWindowsUpdateWorker(join(job, 'worker.mjs'), planPath, home, { spawnProcess, timeoutMs: 200 });
+  const launch = (opts = {}) => launchWindowsUpdateWorker(scriptPath, planPath, home, {
+    spawnProcess, timeoutMs: 260, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '--inspect', ANTIGRAVITY_CSRF_TOKEN: 'secret' }, ...opts
+  });
   atomicJson(join(job, 'worker-ready.json'), { pid: 1234, nonce: 'stale-job' });
   await assert.rejects(launch(), /启动确认超时/);
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].command, /explorer\.exe$/i);
+  assert.deepEqual(calls[0].args, [cmdPath]);
+  assert.equal(calls[0].options.env.ELECTRON_RUN_AS_NODE, undefined);
+  assert.equal(calls[0].options.env.ANTIGRAVITY_CSRF_TOKEN, undefined);
+  assert.equal(calls[1].command, process.execPath);
+  assert.deepEqual(calls[1].args, [scriptPath, planPath]);
+  assert.equal(calls[1].options.env.ELECTRON_RUN_AS_NODE, '1');
+  assert.equal(calls[1].options.env.NODE_USE_ENV_PROXY, '0');
+  assert.equal(calls[1].options.env.NODE_OPTIONS, undefined);
+  assert.equal(calls[1].options.env.ANTIGRAVITY_CSRF_TOKEN, undefined);
+
+  // 2. Matching ready file succeeds on first explorer-cmd attempt
+  calls.length = 0;
   const active = launch();
   atomicJson(join(job, 'worker-ready.json'), { pid: 1234, nonce: plan.lockNonce });
   assert.equal(await active, 1234);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].command, /explorer\.exe$/i);
 });
 
 test('Windows Explorer worker runs outside the launching process Job Object', { skip: process.platform !== 'win32' }, async t => {
   const { home, planPath, job, paths, plan } = workerFixture(t);
   const managerUrl = new URL('../lib/update-manager.mjs', import.meta.url).href;
-  const worker = join(job, 'job-smoke-worker.mjs');
+  const bootstrapScripts = join(job, 'bootstrap', 'scripts');
+  mkdirSync(bootstrapScripts, { recursive: true });
+  const worker = join(bootstrapScripts, 'update-worker.mjs');
+  writeFileSync(
+    join(bootstrapScripts, 'run-update-worker.cmd'),
+    readFileSync(new URL('../scripts/run-update-worker.cmd', import.meta.url), 'utf8')
+  );
   const launcher = join(job, 'job-smoke-launcher.mjs');
   const harness = join(job, 'job-smoke.ps1');
   writeFileSync(worker, `
@@ -913,10 +942,10 @@ test('failed Windows handoff leaves the registration enabled and releases the up
   assert.equal(launched, true);
   assert.deepEqual(JSON.parse(readFileSync(paths.config, 'utf8')), registration);
   assert.equal(existsSync(join(paths.data, 'update.lock')), false);
-  assert.equal(updateStatus(home).status, 'failed');
+  assert.equal((await updateStatus(home)).status, 'failed');
 });
 
-test('status restores the prior registration and installation after the installer dies while disabled', t => {
+test('status restores the prior registration and installation after the installer dies while disabled', async t => {
   const { home, paths } = workerFixture(t);
   const registration = { plugins: { 'agy-powertools': { enabled: true, extra: 'kept' }, other: { enabled: false } } };
   atomicJson(paths.config, registration);
@@ -934,7 +963,7 @@ test('status restores the prior registration and installation after the installe
   const markerPath = join(paths.data, 'install-recovery.json');
   const { id } = JSON.parse(readFileSync(markerPath, 'utf8'));
   assert.match(id, /^[0-9a-f-]{36}$/);
-  assert.equal(updateStatus(home).status, 'rolled-back');
+  assert.equal((await updateStatus(home)).status, 'rolled-back');
   assert.deepEqual(JSON.parse(readFileSync(paths.config, 'utf8')), registration);
   assert.equal(JSON.parse(readFileSync(join(paths.installed, 'plugin.json'), 'utf8')).version, '2.16.3');
   assert.equal(existsSync(markerPath), false);

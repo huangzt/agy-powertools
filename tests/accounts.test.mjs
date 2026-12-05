@@ -20,6 +20,7 @@ import {
 import { createAccountsStore } from '../lib/accounts.mjs';
 import { createQuotaTracker } from '../lib/quota.mjs';
 import { toZhTw } from '../lib/zh-tw.mjs';
+import { getLocalePack, SUPPORTED_LANGUAGES } from '../lib/locales/index.mjs';
 
 function createFakeVault(initial = {}, hashOf = v => `H_${String(v)}`) {
   const slots = new Map(Object.entries(initial));
@@ -357,6 +358,7 @@ function createPanelHarness(accountsData, opts = {}, hooks = {}) {
     __agyToZhTw: toZhTw,
     ...(hooks.i18n ? { __agyI18n: hooks.i18n } : {}),
     window: hooks.window || { addEventListener() {}, removeEventListener() {} },
+    ...hooks.browserGlobals,
     location: { pathname: '/' },
     ...(hooks.localStorage ? { localStorage: hooks.localStorage } : {}),
     document: hooks.document || { createElement: () => ({ dataset: {}, remove() {} }), head: { append() {} }, querySelector: hooks.querySelector || (() => null) },
@@ -421,7 +423,8 @@ function createPanelHarness(accountsData, opts = {}, hooks = {}) {
       return hooks.refreshAccountQuotasImpl ? hooks.refreshAccountQuotasImpl(id) : Promise.resolve({ ok: true });
     },
     refreshAccountCredentials: id => { hooks.onRefreshCredentials?.(id); return Promise.resolve({ ok: true }); },
-    switchAccount: id => (hooks.switchAccountImpl ? hooks.switchAccountImpl(id) : Promise.resolve({ ok: true })),
+    switchingInProgress: () => Boolean(hooks.switchingInProgress?.()),
+    switchAccount: (id, options) => (hooks.switchAccountImpl ? hooks.switchAccountImpl(id, options) : Promise.resolve({ ok: true })),
     startAddAccount: alias => (hooks.startAddAccountImpl ? hooks.startAddAccountImpl(alias) : Promise.resolve({ ok: true })),
     loginSession: () => (hooks.loginSession ? hooks.loginSession() : { active: false, authUrl: '', mode: 'none' }),
     onLoginSessionChange: cb => (hooks.onLoginSessionChange ? hooks.onLoginSessionChange(cb) : () => {}),
@@ -539,6 +542,7 @@ function createPanelHarness(accountsData, opts = {}, hooks = {}) {
     renderOverview: dashboard => { activeComponent = 'overview'; hookIdx = 0; return panels.Overview({ dashboard }); },
     renderEventTable: (dashboard, errors = false) => { activeComponent = errors ? 'errors' : 'requests'; hookIdx = 0; return panels.EventTable({ dashboard, errors }); },
     renderSwitcher: () => { activeComponent = 'switcher'; hookIdx = 0; return panels.AccountSwitcher(); },
+    renderRecovery: account => { activeComponent = 'recovery'; hookIdx = 0; return resolveBoundaryTree(panels.PreviousAccountRecovery({ account })); },
     renderQuickPopover: () => { activeComponent = 'quick-popover'; hookIdx = 0; return panels.QuickPopover(); },
     renderPage: () => { activeComponent = 'page'; hookIdx = 0; return panels.Page(); },
     renderOverviewQuota: () => { activeComponent = 'overview-quota'; hookIdx = 0; return panels.OverviewQuota(); },
@@ -548,7 +552,7 @@ function createPanelHarness(accountsData, opts = {}, hooks = {}) {
     renderQuotas: () => { activeComponent = 'quotas'; hookIdx = 0; return panels.Quotas(); },
     renderPricing: dashboard => { activeComponent = 'pricing'; hookIdx = 0; return panels.Pricing({ dashboard }); },
     renderSettings: () => { activeComponent = 'settings'; hookIdx = 0; return panels.Settings(); },
-    renderSidebar: () => { activeComponent = 'sidebar'; hookIdx = 0; return panels.Sidebar(); },
+    renderSidebar: props => { activeComponent = 'sidebar'; hookIdx = 0; return panels.Sidebar(props); },
     renderProgress: () => { activeComponent = 'progress'; hookIdx = 0; return panels.Progress(); },
     renderAbout: () => { activeComponent = 'about'; hookIdx = 0; return panels.About(); },
     unmountComponent: name => { for (const k of [...componentStates.keys()]) if (k === name || k.startsWith(`${name}>`)) componentStates.delete(k); },
@@ -6186,20 +6190,21 @@ test('Scoped panels open unattributed session details and all-conversation histo
     }
   });
 
-  // A scoped response can contain an unattributed session without assigning it to the conversation.
+  // Finished unattributed history stays out of conversation-scoped Overview, while remaining visible & clearable in DockedSubagentPane.
   const ovTree = ui.renderOverviewExternalWorkers();
   assert.ok(ui.find(ovTree, 'agy-external-worker-row-sub_scoped_a'));
-  const overviewGroup = ui.find(ovTree, 'agy-external-overview-unattributed');
-  assert.match(ui.collectText(overviewGroup), /未归属/);
-  assert.ok(ui.find(overviewGroup, 'agy-external-worker-row-sub_legacy_unscoped'));
+  assert.equal(ui.find(ovTree, 'agy-external-overview-unattributed'), null);
 
   let dockedTree = ui.renderDockedSubagentPane({ initialSessionId: 'sub_legacy_unscoped', conversationId: 'conv-a' });
   const scopedSide = ui.find(dockedTree, 'agy-subws-sidebar');
   assert.ok(ui.find(scopedSide, 'agy-subws-side-row-sub_scoped_a'));
-  assert.ok(ui.find(ui.find(scopedSide, 'agy-subws-group-unattributed'), 'agy-subws-side-row-sub_legacy_unscoped'));
+  const unattrGroup = ui.find(scopedSide, 'agy-subws-group-unattributed');
+  assert.ok(ui.find(unattrGroup, 'agy-subws-side-row-sub_legacy_unscoped'));
+  const clearUnattrBtn = ui.find(unattrGroup, 'agy-subws-clear-unattributed');
+  assert.ok(clearUnattrBtn, 'Unattributed group exposes Clear unattributed action');
   assert.equal(ui.collectText(ui.find(dockedTree, 'agy-subws-prompt-0')), 'Legacy prompt');
 
-  // 3. Switching to "全部会话" shows legacy unscoped record cleanly and clears it via unscoped clearExternalWorkers()
+  // 2. Switching to "全部会话" shows legacy unscoped record cleanly alongside conv-a
   ui.find(scopedSide, 'agy-subws-scope-all').props.onClick();
   dockedTree = ui.renderDockedSubagentPane({ initialSessionId: 'sub_legacy_unscoped', conversationId: 'conv-a' });
   const allSide = ui.find(dockedTree, 'agy-subws-sidebar');
@@ -6207,9 +6212,29 @@ test('Scoped panels open unattributed session details and all-conversation histo
   assert.ok(ui.find(allSide, 'agy-subws-side-row-sub_legacy_unscoped'));
   assert.equal(ui.collectText(ui.find(dockedTree, 'agy-subws-prompt-0')), 'Legacy prompt');
 
-  ui.find(allSide, 'agy-subws-clear').props.onClick();
+  // 3. Switching back to scoped view and clicking "清空未归属" clears only finished unattributed entries without touching conv-a workers.
+  ui.find(allSide, 'agy-subws-scope-session').props.onClick();
+  dockedTree = ui.renderDockedSubagentPane({ initialSessionId: 'sub_legacy_unscoped', conversationId: 'conv-a' });
+  const scopedAgain = ui.find(dockedTree, 'agy-subws-sidebar');
+  ui.find(ui.find(scopedAgain, 'agy-subws-group-unattributed'), 'agy-subws-clear-unattributed').props.onClick();
   await new Promise(r => setImmediate(r));
-  assert.deepEqual(clearCalls.at(-1), {}, 'Clearing in All conversations scope sends unscoped clear request');
+  assert.deepEqual(clearCalls.at(-1), { unattributedOnly: true });
+  const afterUnattrClear = ui.renderDockedSubagentPane({ initialSessionId: 'sub_scoped_a', conversationId: 'conv-a' });
+  const sideAfterUnattr = ui.find(afterUnattrClear, 'agy-subws-sidebar');
+  assert.ok(ui.find(sideAfterUnattr, 'agy-subws-side-row-sub_scoped_a'));
+  assert.equal(ui.find(sideAfterUnattr, 'agy-subws-group-unattributed'), null);
+
+  // 4. Clearing remaining completed worker in conv-a sends conversation-scoped clear request.
+  ui.find(sideAfterUnattr, 'agy-subws-clear').props.onClick();
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(clearCalls.at(-1), { conversationId: 'conv-a' });
+});
+
+test('Search inputs match native pill styling without inner focus outlines', () => {
+  const src = readFileSync(new URL('../lib/native-panels.js', import.meta.url), 'utf8');
+  assert.match(src, /\.pt-search\{[^}]*border-radius:9999px/);
+  assert.match(src, /\.pt-search input,\.pt-search input:focus,\.pt-search input:focus-visible,\.pt-search input:active[^{]*\{[^}]*outline:0 none!important[^}]*box-shadow:none!important/);
+  assert.match(src, /@layer theme\s*\{[^}]*\.pt-search input:focus-visible[^}]*outline:0 none!important/);
 });
 
 test('Issue #225: unified Settings typography keeps sub-settings and slider labels at 13px/400 (never heavier than native UP rows) with clean spacing and zero raw numeric font-weight', () => {
@@ -7285,5 +7310,332 @@ test('async account sync reuses a matching slot and passes identity and hash gua
     assert.deepEqual(copies, [{ id: accountId, opts: { expectedEmail: 'alpha@example.com', expectedHash: 'H_tok-alpha' } }]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the sidebar remeasures native alignment after resize, font readiness, and anchor replacement', async () => {
+  let mount;
+  let resize;
+  let mutation;
+  let resizeDisconnected = false;
+  let mutationDisconnected = false;
+  const observed = new Set();
+  const { promise: ready, resolve: fontsReady } = Promise.withResolvers();
+  const box = { left: 18, right: 36, width: 18, height: 18 };
+  const icon = { getBoundingClientRect: () => box, contains: () => false };
+  const makeAnchor = height => ({
+    isConnected: true, matches: () => true, querySelector: () => icon,
+    getBoundingClientRect: () => ({ width: 180, height })
+  });
+  const source = makeAnchor(32);
+  let anchor = source;
+  const container = { querySelector: () => anchor };
+  const ui = createPanelHarness(null, {}, {
+    useEffect: fn => { mount = fn; },
+    document: {
+      createElement: () => ({ dataset: {}, remove() {} }), head: { append() {} }, fonts: { ready },
+      createTreeWalker() { let node = { nodeValue: 'Automations' }; return { nextNode() { const current = node; node = null; return current; } }; },
+      createRange: () => ({ selectNodeContents() {}, getBoundingClientRect: () => ({ width: 85, left: box.right + 7 }) })
+    },
+    browserGlobals: {
+      NodeFilter: { SHOW_TEXT: 4 }, getComputedStyle: () => ({ fontSize: '13px', lineHeight: '20px' }),
+      requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+      ResizeObserver: class {
+        constructor(callback) { resize = callback; }
+        observe(target) { observed.add(target); }
+        unobserve(target) { observed.delete(target); }
+        disconnect() { resizeDisconnected = true; }
+      },
+      MutationObserver: class {
+        constructor(callback) { mutation = callback; }
+        observe() {}
+        disconnect() { mutationDisconnected = true; }
+      }
+    }
+  });
+  const render = () => ui.renderSidebar({ source, container });
+  render().props.ref.current = { isConnected: true, getBoundingClientRect: () => ({ width: 180, left: 10 }) };
+  const dispose = mount();
+  assert.deepEqual([...observed], [container, source]);
+  assert.deepEqual({ ...render().props.style }, { paddingLeft: 8, gap: 7, height: 32, fontSize: '13px', lineHeight: '20px' });
+  Object.assign(box, { left: 22, right: 42, width: 20, height: 20 });
+  resize();
+  assert.equal(render().props.style.paddingLeft, 12);
+  assert.equal(render().children[0].props.style.width, 20);
+  box.left += 1;
+  fontsReady();
+  await ready;
+  assert.equal(render().props.style.paddingLeft, 13);
+  source.isConnected = false;
+  anchor = makeAnchor(38);
+  mutation();
+  assert.deepEqual([...observed], [container, anchor]);
+  assert.equal(render().props.style.height, 38);
+  dispose();
+  assert.equal(resizeDisconnected && mutationDisconnected, true);
+});
+
+test('pricing and error tables apply fixed height styles to all of their data rows', () => {
+  const styles = [];
+  const ui = createPanelHarness(null, { language: 'en' }, {
+    document: { createElement: () => ({ dataset: {}, remove() {} }), head: { append: item => styles.push(item.textContent) } },
+    capabilities: { models: [
+      { modelId: 'gemini-4-neon-high' }, { modelId: 'gemini-4-neon-low' }, { modelId: 'gemini-4-argon' }, { modelId: 'Orchestrator (Neon)' }
+    ] }
+  });
+  const priceTree = ui.renderPricing({ pricing: { rates: [
+    { model: 'gemini-4-argon', input: 1, output: 2 },
+    { model: 'gemini-3.6-flash', input: 0.5, output: 1 }
+  ] } });
+  const prices = ui.find(priceTree, 'agy-price-table');
+  assert.match(prices.props.className, /\bpt-pricing\b/);
+  assert.equal(ui.find(priceTree, 'agy-pricing-mode'), null, 'expired/absent promo hides the promo toggle');
+  const renderedModels = ui.findAll(prices, row => row.type === 'tr' && row.props['data-model']).map(row => row.props['data-model']);
+  assert.equal(renderedModels.length, 3);
+  assert.equal(renderedModels.includes('gemini-3.6-flash'), false, 'retired models absent from live catalog must be filtered out of Pricing table');
+  assert.equal(ui.findAll(prices, item => item.props?.className === 'pt-effort').length, 2);
+  assert.ok(ui.findAll(prices, cell => cell.props?.colSpan === 5).length);
+  const errors = ['context canceled', 'request failed: Post https://example.com/v1/chat/completions after multiple attempts'];
+  const errorTree = ui.renderEventTable({ requests: [], errors: errors.map((error, index) => ({ id: index + 1, timestampMs: Date.now(), model: 'Model', error })) }, true);
+  const table = ui.find(errorTree, 'agy-errors-table');
+  assert.match(table.props.className, /\bpt-errors\b/);
+  assert.equal(ui.findAll(table, item => item.props?.['data-testid'] === 'agy-copy-error').length, 2);
+  assert.deepEqual(ui.findAll(table, item => errors.includes(item.props?.title)).map(item => item.props.title).sort(), errors);
+  const css = styles.join('\n');
+  assert.match(css, /\.pt-pricing tbody tr,\.pt-pricing tbody td\{height:60px;box-sizing:border-box\}/);
+  assert.match(css, /\.pt-errors tbody tr,\.pt-errors tbody td\{height:58px;box-sizing:border-box\}/);
+  assert.match(css, /\.pt-error-text\{[^}]*-webkit-line-clamp:2/);
+  assert.match(css, /\.pt-table-wrap\{overflow:auto;max-width:100%\}/);
+  assert.match(css, /\.pt-price-mode\{[^}]*border-radius:9999px/);
+  assert.match(css, /@layer theme\s*\{[^}]*\.pt-search input:focus-visible/);
+});
+
+test('JWT metadata can match a saved credential but cannot overwrite a different slot', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-jwt-slots-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const active = 'gemini:antigravity';
+  const vault = createFakeVault({ [active]: 'token-A' });
+  const store = createAccountsStore(dir, { vault, appStoragePath: null });
+  const alpha = store.syncActive({ email: 'alpha@example.com' }).activeId;
+  vault.slots.set(active, 'token-B');
+  const beta = store.syncActive({ email: 'beta@example.com' }).activeId;
+  const inspect = vault.inspectActive.bind(vault);
+  let jwtEmail = 'beta@example.com';
+  vault.inspectActive = () => ({ ...inspect(), email: jwtEmail, emailSource: 'unverified-jwt' });
+  const same = store.syncActive({ email: 'beta@example.com' });
+  assert.equal(same.credentialMismatch, undefined);
+  assert.equal(same.accounts.find(a => a.id === beta).hasCredential, true);
+  jwtEmail = 'alpha@example.com';
+  const spoofed = store.syncActive({ email: 'alpha@example.com' });
+  assert.equal(spoofed.credentialMismatch, undefined);
+  assert.equal(spoofed.canRecordQuota, false);
+  assert.equal(vault.slots.get(`agy-powertools:account:${alpha}`), 'token-A');
+  assert.equal(vault.slots.get(`agy-powertools:account:${beta}`), 'token-B');
+});
+
+test('previous account recovery pins the verified backup and observes the pending switch lock', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-previous-account-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const active = 'gemini:antigravity';
+  const vault = createFakeVault({ [active]: 'token-A' }, v => createHash('sha256').update(v).digest('hex').slice(0, 12));
+  let clock = Date.now();
+  let relaunches = 0;
+  const store = createAccountsStore(dir, { vault, now: () => clock, appStoragePath: null, relaunch: () => { relaunches++; } });
+  const alpha = store.syncActive({ email: 'alpha@example.com' }).activeId;
+  vault.slots.set(active, 'token-B');
+  const beta = store.syncActive({ email: 'beta@example.com' }).activeId;
+  assert.equal(store.previousWorkingAccount(), null);
+  store.switchAccount(alpha);
+  assert.equal(store.previousWorkingAccount().id, beta);
+  assert.throws(() => store.restorePreviousAccount(beta));
+  assert.equal(relaunches, 1);
+  clock += 5 * 60 * 1000 + 1;
+  assert.equal(store.restorePreviousAccount(alpha).ok, false);
+  vault.slots.set(`agy-powertools:account:${beta}`, 'token-A');
+  assert.equal(store.previousWorkingAccount(), null);
+  vault.slots.set(`agy-powertools:account:${beta}`, 'token-B');
+  assert.equal(store.restorePreviousAccount(beta).ok, true);
+  assert.equal(relaunches, 2);
+  assert.equal(vault.slots.get(active), 'token-B');
+});
+
+test('previous account recovery requires confirmation and has a label in every language', async () => {
+  const account = { id: 'prior', email: 'prior@example.com' };
+  const switches = [];
+  let locked = true;
+  const ui = createPanelHarness(null, { language: 'en' }, {
+    switchingInProgress: () => locked,
+    switchAccountImpl: (id, options) => { switches.push({ id, restorePrevious: options.restorePrevious }); }
+  });
+  const button = tree => ui.find(tree, 'agy-restore-previous-account');
+  let tree = ui.renderRecovery(account);
+  assert.equal(button(tree).props.disabled, true);
+  assert.equal(ui.collectText(button(tree)), 'Restore previous account');
+  locked = false;
+  tree = ui.renderRecovery(account);
+  assert.equal(ui.find(tree, 'agy-account-switch-dialog'), null);
+  button(tree).props.onClick();
+  tree = ui.renderRecovery(account);
+  assert.ok(ui.find(tree, 'agy-account-switch-dialog'));
+  assert.deepEqual(switches, []);
+  ui.find(tree, 'agy-switch-cancel').props.onClick();
+  assert.equal(ui.find(ui.renderRecovery(account), 'agy-account-switch-dialog'), null);
+  button(ui.renderRecovery(account)).props.onClick();
+  await ui.find(ui.renderRecovery(account), 'agy-switch-confirm').props.onClick();
+  assert.deepEqual(switches, [{ id: account.id, restorePrevious: true }]);
+  const zh = ui.collectText(button(createPanelHarness(null).renderRecovery(account)));
+  const tw = ui.collectText(button(createPanelHarness(null, { language: 'zh-TW' }).renderRecovery(account)));
+  assert.equal(zh, '恢复上一正常账号');
+  assert.equal(tw, toZhTw(zh));
+  for (const language of SUPPORTED_LANGUAGES.filter(lang => !['en', 'zh-CN', 'zh-TW'].includes(lang))) {
+    assert.ok(getLocalePack(language).uiEntries['Restore previous account'], language);
+  }
+});
+
+test('Linux account switch preserves the active credential when dictation cleanup fails', t => {
+  const home = mkdtempSync(join(tmpdir(), 'agy-linux-dictation-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  mkdirSync(join(home, '.gemini', 'jetski-standalone-oauth-token'), { recursive: true });
+  const active = 'gemini:antigravity';
+  const vault = createFakeVault({ [active]: 'token-A' });
+  vault.backend = 'linux-secret-service';
+  const store = createAccountsStore(join(home, 'data'), { home, platform: 'linux', wsl: false, vault, appStoragePath: null });
+  const alpha = store.syncActive({ email: 'alpha@example.com' }).activeId;
+  vault.slots.set(active, 'token-B');
+  const beta = store.syncActive({ email: 'beta@example.com' }).activeId;
+  assert.throws(() => store.switchAccount(alpha), /invalid-dictation-token-file/);
+  assert.equal(vault.slots.get(active), 'token-B');
+  assert.equal(store.list().activeId, beta);
+});
+
+test('Issue #393 & hideClaudeQuota: sidebar switcher shows compact reset countdowns and dual-window Gemini mode hides Claude/GPT across views', () => {
+  const now = Date.now();
+  const makeGroups = (g5, gw, c5, cw, { resetInPast = false, untouchedClaude = false } = {}) => ([
+    {
+      displayName: 'Gemini Models',
+      buckets: [
+        { bucketId: 'gemini-5h', window: '5h', remainingFraction: g5, resetTimeMs: resetInPast ? now - 60_000 : now + 3 * 3600_000 + 12 * 60_000 },
+        { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: gw, resetTimeMs: now + (5 * 86400_000 + 18 * 3600_000) }
+      ]
+    },
+    {
+      displayName: 'Claude and GPT Models',
+      buckets: [
+        { bucketId: 'claude-5h', window: '5h', remainingFraction: c5, resetTimeMs: untouchedClaude ? null : now + 2 * 3600_000, description: untouchedClaude ? '' : 'active' },
+        { bucketId: 'claude-weekly', window: 'weekly', remainingFraction: cw, resetTimeMs: untouchedClaude ? null : now + 6 * 86400_000, description: untouchedClaude ? '' : 'active' }
+      ]
+    }
+  ]);
+
+  const accounts = [
+    {
+      id: 'acct-a', email: 'alice@example.com', name: 'Alice',
+      tier: { id: 'g1-pro-tier', name: 'Google AI Pro' },
+      syncedAtMs: now - 30_000,
+      groups: makeGroups(0.82, 0.46, 1.0, 1.0, { untouchedClaude: true })
+    },
+    {
+      id: 'acct-b', email: 'bob@example.com', name: 'Bob',
+      tier: { id: 'g1-pro-tier', name: 'Google AI Pro' },
+      syncedAtMs: now - 4 * 3600_000,
+      groups: makeGroups(0.20, 0.65, 0.50, 0.80, { resetInPast: true })
+    }
+  ];
+
+  // 1. Default mode (hideClaudeQuota: false): AccountSwitcher displays compact reset countdown under ticking bars and "已重置" for offline reset bars (#393)
+  const ui = createPanelHarness(
+    { activeId: 'acct-a', accounts },
+    { multiAccount: true, accountViewMode: 'list', accountQuotaWindow: '5h', hideClaudeQuota: false, overviewQuota: true, language: 'zh-CN' },
+    { account: { groups: accounts[0].groups }, capabilities: { email: 'alice@example.com', name: 'Alice', planId: 'g1-pro-tier', plan: 'Google AI Pro' } }
+  );
+  let swTree = ui.renderSwitcher();
+  ui.find(swTree, 'agy-account-switcher-trigger').props.onClick();
+  swTree = ui.renderSwitcher();
+  assert.ok(ui.find(swTree, 'agy-popover-window-tabs'));
+  assert.equal(ui.find(swTree, 'agy-popover-dual-window-tag'), null);
+
+  const rowA = ui.find(swTree, 'agy-account-row-acct-a');
+  const rowAResets = ui.findAll(rowA, n => n.props?.['data-testid'] === 'agy-acct-mini-reset').map(n => ui.collectText(n).trim());
+  assert.deepEqual(rowAResets, ['3h 12m'], 'Ticking Gemini 5h shows compact countdown while untouched 100% Claude stays clean');
+  assert.ok(ui.collectText(rowA).includes('Claude/GPT'));
+
+  const rowB = ui.find(swTree, 'agy-account-row-acct-b');
+  const rowBResets = ui.findAll(rowB, n => n.props?.['data-testid'] === 'agy-acct-mini-reset').map(n => ui.collectText(n).trim());
+  assert.deepEqual(rowBResets, ['2h'], 'Offline bucket past reset omits countdown (shows ≈100% instead of claiming confirmed reset), while ticking Claude shows 2h');
+  assert.ok(ui.collectText(rowB).includes('≈100%'));
+  assert.ok(ui.find(rowB, 'agy-popover-updated-acct-b'), 'Offline updated timestamp sits inline on the right of the email row');
+  assert.equal(ui.find(rowA, 'agy-popover-updated-acct-a'), null, 'Active account omits offline updated timestamp');
+
+  // 2. Toggle hideClaudeQuota on from popover: icon-only Gemini button hides Claude/GPT and expands Gemini into 5h + Weekly dual columns with both countdowns!
+  const popToggle = ui.find(swTree, 'agy-popover-hide-claude-toggle');
+  assert.ok(popToggle);
+  assert.equal(popToggle.props['aria-pressed'], false);
+  assert.equal(popToggle.props['aria-label'], '仅 Gemini');
+  assert.equal(ui.collectText(popToggle).trim(), '', 'Popover Gemini-only toggle renders as icon-only button');
+  popToggle.props.onClick();
+
+  swTree = ui.renderSwitcher();
+  assert.equal(ui.find(swTree, 'agy-popover-window-tabs'), null, 'Redundant 5H|W tabs replaced by dual-window tag');
+  assert.ok(ui.find(swTree, 'agy-popover-dual-window-tag'));
+  assert.equal(ui.find(swTree, 'agy-popover-hide-claude-toggle').props['aria-pressed'], true);
+
+  const dualRowA = ui.find(swTree, 'agy-account-row-acct-a');
+  const dualRowAText = ui.collectText(dualRowA);
+  assert.equal(dualRowAText.includes('Claude'), false, 'Claude/GPT hidden in switcher');
+  assert.ok(dualRowAText.includes('82%'), 'Gemini 5h % shown');
+  assert.ok(dualRowAText.includes('46%'), 'Gemini weekly % shown simultaneously');
+  const dualRowAResets = ui.findAll(dualRowA, n => n.props?.['data-testid'] === 'agy-acct-mini-reset').map(n => ui.collectText(n).trim());
+  assert.deepEqual(dualRowAResets, ['3h 12m', '5d 18h'], 'Both 5h and weekly reset countdowns visible simultaneously');
+
+  // 3. Quotas list view: hides top Claude card, hides Claude row chips, shows Gemini 5h + Weekly stacked chips
+  const listQuotas = ui.renderQuotas();
+  const listText = ui.collectText(listQuotas);
+  assert.equal(listText.includes('Claude and GPT'), false);
+  assert.ok(ui.find(listQuotas, 'agy-account-dual-window-tag'));
+  assert.equal(ui.find(listQuotas, 'agy-account-window-tabs'), null);
+  assert.equal(ui.find(listQuotas, 'agy-hide-claude-quota-toggle').props['aria-pressed'], true);
+  const listRowA = ui.find(listQuotas, 'agy-account-row-acct-a');
+  const listRowAChips = ui.findAll(listRowA, n => n.props?.className === 'pt-acct-quota-chip');
+  assert.equal(listRowAChips.length, 2, 'Dual-window Gemini mode renders both 5h and weekly quota chips');
+  const listRowAText = ui.collectText(listRowA);
+  assert.ok(listRowAText.includes('82%') && listRowAText.includes('46%'));
+  assert.ok(listRowAText.includes('3h 12m') && listRowAText.includes('5d 18h'));
+  assert.equal(/[\u00b7\u2022\u2027\u30fb]/u.test(listText), false);
+
+  // 4. Quotas card view: hides Claude box and collapses grid to data-cols="1"
+  const cardUi = createPanelHarness(
+    { activeId: 'acct-a', accounts },
+    { multiAccount: true, accountViewMode: 'card', hideClaudeQuota: true, overviewQuota: true, language: 'zh-CN' },
+    { account: { groups: accounts[0].groups }, capabilities: { email: 'alice@example.com', name: 'Alice', planId: 'g1-pro-tier', plan: 'Google AI Pro' } }
+  );
+  const cardQuotas = cardUi.renderQuotas();
+  const cardA = cardUi.find(cardQuotas, 'agy-account-card-acct-a');
+  assert.equal(cardUi.collectText(cardA).includes('Claude'), false);
+  const cardQuotaGrid = cardUi.findAll(cardA, n => n.props?.className === 'pt-acct-card-quotas')[0];
+  assert.equal(cardQuotaGrid?.props?.['data-cols'], '1');
+
+  // 5. OverviewQuota hides Claude/GPT row cleanly
+  const ovTree = cardUi.renderOverviewQuota();
+  const ovText = cardUi.collectText(ovTree);
+  assert.ok(ovText.includes('Gemini'));
+  assert.equal(ovText.includes('Claude'), false);
+
+  // 6. All 13 locales translate the new keys without middle dots
+  const newKeys = [
+    'Gemini only',
+    'Hide Claude / GPT quota',
+    'Hide Claude / GPT quota bars across quota panels and account views; multi-account views use the freed slot to show Gemini 5H and weekly quotas side by side.',
+    'Hide Claude / GPT quota and show Gemini 5H + weekly together',
+    'Gemini only active (click to show all quotas)',
+    '5H + 7d'
+  ];
+  for (const lang of SUPPORTED_LANGUAGES) {
+    if (lang === 'en' || lang === 'zh-CN' || lang === 'zh-TW') continue;
+    const pack = getLocalePack(lang);
+    for (const key of newKeys) {
+      const val = pack?.uiEntries?.[key];
+      assert.ok(typeof val === 'string' && val.trim().length > 0, `Missing ${lang} translation for ${key}`);
+      assert.equal(/[\u00b7\u2022\u2027\u30fb]/.test(val), false, `Forbidden middle dot in ${lang}: ${val}`);
+    }
   }
 });

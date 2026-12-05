@@ -385,6 +385,7 @@ test('Direct-API worker gates disabled setting, executes parallel read-only tool
       externalSubagents: false,
       externalWorkerTarget: '',
       externalPermission: 'read-only',
+      externalWorkerEffort: '',
       externalCodexEffort: '',
       externalCodexServiceTier: ''
     });
@@ -2658,6 +2659,29 @@ test('per-session attribution resolves parentConversationId via explicit, transc
     assert.equal(service.getWorkerStatus({ conversationId: 'conv-session-c' }).recent.length, 2);
     assert.equal(existsSync(join(dataDir, 'external-workers', 'sessions', `${runA.sessionId}.json`)), false);
     assert.equal(existsSync(join(dataDir, 'external-workers', 'sessions', `${runC.sessionId}.json`)), true);
+
+    // clearRecentWorkers({ unattributedOnly: true }) removes ONLY finished unattributed entries, preserving conv-session-c
+    const liveWithUnattr = JSON.parse(readFileSync(livePath, 'utf8'));
+    liveWithUnattr.recent = Array.isArray(liveWithUnattr.recent) ? liveWithUnattr.recent : [];
+    liveWithUnattr.recent.push({
+      sessionId: 'ext_legacy_clear_only',
+      role: 'Legacy Clear Target',
+      backend: 'api',
+      model: 'gpt-test',
+      status: 'completed',
+      updatedAt: Date.now() - 4000
+    });
+    writeFileSync(livePath, JSON.stringify(liveWithUnattr, null, 2), 'utf8');
+    const unattrSessionFile = join(dataDir, 'external-workers', 'sessions', 'ext_legacy_clear_only.json');
+    writeFileSync(unattrSessionFile, JSON.stringify({ sessionId: 'ext_legacy_clear_only', status: 'completed' }), 'utf8');
+
+    const clearedUnattr = service.clearRecentWorkers({ unattributedOnly: true });
+    assert.equal(clearedUnattr.ok, true);
+    assert.equal(clearedUnattr.unattributedOnly, true);
+    assert.equal(clearedUnattr.clearedCount, 1);
+    assert.equal(existsSync(unattrSessionFile), false);
+    assert.equal(service.getWorkerStatus({ conversationId: 'conv-session-c', includeUnscoped: true }).recent.length, 2);
+    assert.equal(existsSync(join(dataDir, 'external-workers', 'sessions', `${runC.sessionId}.json`)), true);
   } finally {
     tmp.clean();
   }
@@ -3843,4 +3867,36 @@ test('Codex grants full access only with opt-in, rechecks the resume ceiling, an
     assert.equal(JSON.parse(readFileSync(sessionPath, 'utf8')).serviceTier, '');
     writeFileSync(settingsPath, JSON.stringify(settings), 'utf8');
   }
+});
+
+test('direct API workers calibrate saved Gemini 4 Hydrogen none before sending requests', async t => {
+  const { dir } = makeTempDir();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const target = 'hydrogen::gemini-4-hydrogen';
+  writeFileSync(join(dir, 'settings.json'), JSON.stringify({
+    externalSubagents: true, externalWorkerTarget: target, externalWorkerEffort: 'none'
+  }));
+  const bodies = [];
+  const service = createExternalAgentService({
+    dataDir: dir,
+    providerStore: {
+      list: () => [],
+      resolveModel: () => ({ ok: true, protocol: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-4-hydrogen', apiKey: 'test-key' })
+    },
+    fetcher: async (_url, init) => {
+      bodies.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Done' }] }, finishReason: 'STOP' }] }));
+    }
+  });
+  const legacy = await service.ask({ prompt: 'Check Hydrogen', enableProviderWebSearch: false });
+  assert.equal(legacy.ok, true, legacy.error);
+  assert.equal(legacy.reasoningEffort, undefined);
+  assert.equal(bodies[0].generationConfig?.thinkingConfig, undefined);
+  const worker = await service.runWorker({ prompt: 'Check Hydrogen', cwd: dir, enableProviderWebSearch: false });
+  assert.equal(worker.ok, true, worker.error);
+  assert.equal(worker.reasoningEffort, undefined);
+  assert.equal(bodies[1].generationConfig?.thinkingConfig, undefined);
+  const explicit = await service.ask({ prompt: 'Check Hydrogen', reasoningEffort: 'xhigh', enableProviderWebSearch: false });
+  assert.equal(explicit.ok, true, explicit.error);
+  assert.deepEqual(bodies[2].generationConfig.thinkingConfig, { thinkingLevel: 'XHIGH' });
 });
