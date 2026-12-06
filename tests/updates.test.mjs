@@ -432,10 +432,14 @@ test('extractReleaseNotesForLanguage filters bilingual release bodies and preser
 });
 
 test('extractChangelogSection extracts exact stable and prerelease sections without bleeding or unsafe tag injection', () => {
+  const pkgVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
   const guideVi = readFileSync(new URL('../docs/README_VI.md', import.meta.url), 'utf8');
-  const section = extractChangelogSection(guideVi, '2.18.0');
-  assert.match(section, /Tác nhân phụ \(Powertools\)/);
-  assert.doesNotMatch(section, /###\s*v?2\.17\./);
+  const guideTh = readFileSync(new URL('../docs/README_TH.md', import.meta.url), 'utf8');
+  const sectionVi = extractChangelogSection(guideVi, pkgVersion);
+  const sectionTh = extractChangelogSection(guideTh, pkgVersion);
+  assert.ok(sectionVi.length > 100, 'Expected localized Vietnamese changelog section for current version');
+  assert.ok(sectionTh.length > 100, 'Expected localized Thai changelog section for current version');
+  assert.doesNotMatch(sectionVi, /^###\s*v?/m);
   assert.equal(extractChangelogSection(guideVi, '2.99.99'), '');
   assert.equal(extractChangelogSection('### v2.18.01\n- Other', '2.18.0'), '');
 
@@ -909,6 +913,13 @@ test('worker waits for a matching grant and checks that it owns the lock before 
   await assert.rejects(awaitUpdateWorkerGrant(plan, planPath), /任务已失效/);
   atomicJson(join(paths.data, 'update.lock'), { pid: process.pid, nonce: plan.lockNonce });
   await awaitUpdateWorkerGrant(plan, planPath);
+  if (process.platform === 'win32') {
+    const shortRes = spawnSync('cmd.exe', ['/d', '/c', `for %I in ("${planPath}") do @echo %~sI`], {
+      encoding: 'utf8', windowsHide: true, windowsVerbatimArguments: true
+    });
+    const shortPlanPath = shortRes.status === 0 ? shortRes.stdout.trim() : '';
+    if (shortPlanPath) await awaitUpdateWorkerGrant(plan, shortPlanPath);
+  }
 });
 
 test('failed Windows handoff leaves the registration enabled and releases the update lock', { skip: process.platform !== 'win32' }, async t => {
