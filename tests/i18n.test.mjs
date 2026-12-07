@@ -492,7 +492,7 @@ test('Skills and Customizations UI strings translate accurately in zh-CN and zh-
   assert.equal(t('Copy Config File Path', 'zh-TW'), '複製設定檔路徑');
 });
 
-test('custom-i18n.json loads additive user translations safely and slash command descriptions translate cleanly (Issue #68)', () => {
+test('custom-i18n.json overrides built-in Chinese entries (including keeping English terms), fills missing strings, and translates slash commands (Issues #68, #409)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-custom-i18n-'));
   try {
     assert.deepEqual(loadCustomI18n(dir), []);
@@ -500,11 +500,13 @@ test('custom-i18n.json loads additive user translations safely and slash command
     assert.deepEqual(loadCustomI18n(dir), []);
 
     writeFileSync(join(dir, 'custom-i18n.json'), JSON.stringify({
-      'Settings': '不应覆盖官方词条',
+      'Settings': '自定义设置',
+      'Project': 'Project',
+      'Branch': 'Branch',
       'My Custom Skill Description': '我的自定义技能说明'
     }));
     const pairs = loadCustomI18n(dir);
-    assert.equal(pairs.length, 2);
+    assert.equal(pairs.length, 4);
 
     const document = { nodeType: 9, createTreeWalker: () => ({ nextNode: () => null }), querySelectorAll: () => [] };
     const context = vm.createContext({
@@ -516,10 +518,24 @@ test('custom-i18n.json loads additive user translations safely and slash command
     });
     vm.runInContext(readFileSync('lib/native-i18n.js', 'utf8'), context);
     const t = context.__agyI18n.t;
-    // Built-in translation wins over custom override; custom entry fills missing strings and auto-converts to zh-TW
-    assert.equal(t('Settings', 'zh-CN'), '设置');
+    // Issue #409: custom-i18n.json takes precedence over built-in Chinese entries (consistent with non-ZH packs),
+    // supports identity overrides to keep terms in English, and auto-converts Chinese values for zh-TW.
+    assert.equal(t('Settings', 'zh-CN'), '自定义设置');
+    assert.equal(t('Settings', 'zh-TW'), '自訂設定');
+    assert.equal(t('Project', 'zh-CN'), 'Project');
+    assert.equal(t('Project', 'zh-TW'), 'Project');
+    assert.equal(t('Branch', 'zh-CN'), 'Branch');
     assert.equal(t('My Custom Skill Description', 'zh-CN'), '我的自定义技能说明');
     assert.equal(t('My Custom Skill Description', 'zh-TW'), '我的自訂技能說明');
+    // Issue #409: natural developer Git terms (avoid awkward over-translations)
+    assert.equal(t('Local Checkout', 'zh-CN'), '当前检出');
+    assert.equal(t('Worktree', 'zh-CN'), 'Worktree');
+    assert.equal(t('New Worktree', 'zh-CN'), '新建 Worktree');
+    assert.equal(t('Fork in New Git Worktree', 'zh-CN'), '在新 Git Worktree 创建分支');
+    assert.equal(t('View diff', 'zh-CN'), '查看 Diff');
+    assert.equal(t('Open Diff', 'zh-CN'), '打开 Diff');
+    assert.equal(t('Toggle file diff', 'zh-CN'), '切换文件 Diff');
+    assert.equal(t('File Diff Comments', 'zh-CN'), 'Diff 评论');
     // Built-in slash command descriptions from Issue #68
     assert.equal(t('Ask a quick question without interrupting the main conversation.', 'zh-CN'), '发起侧边对话，不打断主对话。');
     assert.equal(t('Run until the specified goal is completely finished.', 'zh-CN'), '持续执行，直到指定目标完全达成。');
@@ -651,6 +667,34 @@ import { getLocalePack, SUPPORTED_LANGUAGES } from '../lib/locales/index.mjs';
 import { nativeSource, swarmI18nSource } from '../lib/native-host.mjs';
 
 const packLanguages = SUPPORTED_LANGUAGES.filter(language => getLocalePack(language));
+
+test('Issue #405: current-account recovery copy and quarantine guidance render in all 13 languages without middle dots', () => {
+  const messages = [
+    ['恢复当前账号', 'Use current account'],
+    ['将当前窗口账号的已保存凭据写回系统', 'Write the current window account’s saved credentials to the system'],
+    ['此操作会用当前窗口账号的已保存凭据替换系统里的凭据。', 'This replaces the system credential with the saved credentials for the current window account.'],
+    ['目标账号的凭据登录到了其他账号，已自动隔离。请移除目标账号，或通过“添加账号”重新登录。', 'The target credentials signed in to a different account and were quarantined automatically. Remove the target account or sign in again with “Add account”.']
+  ];
+  const document = { nodeType: 9, createTreeWalker: () => ({ nextNode: () => null }), querySelectorAll: () => [] };
+  const context = vm.createContext({
+    document, NodeFilter: { SHOW_TEXT: 4 }, __agyToZhTw: toZhTw,
+    MutationObserver: class { observe() {} disconnect() {} }
+  });
+  vm.runInContext(readFileSync('lib/native-i18n.js', 'utf8'), context);
+  assert.equal(SUPPORTED_LANGUAGES.length, 13);
+  for (const language of SUPPORTED_LANGUAGES) {
+    const pack = getLocalePack(language);
+    context.__agyLocalePack = pack;
+    for (const [zh, en] of messages) {
+      const translated = context.__agyI18n.uiText(zh, en, language);
+      assert.ok(translated.trim(), `${language}: ${en}`);
+      assert.doesNotMatch(translated, /[\u00b7\u2022\u2027\u30fb]/u, `${language}: ${en}`);
+      if (pack) assert.equal(translated, pack.uiEntries[en]);
+      if (language !== 'en') assert.notEqual(translated, en);
+      if (language === 'zh-TW') assert.notEqual(translated, zh);
+    }
+  }
+});
 
 test('paused recovery label is localized across all supported languages', () => {
   for (const language of SUPPORTED_LANGUAGES) {
@@ -1307,6 +1351,43 @@ test('Issue #145 localizer.rescan() and apply(lang, persist, force=true) refresh
   assert.equal(attrEl.getAttribute('placeholder'), 'Custom Search Box');
   assert.equal(attrEl.hasAttribute('data-agy-original-title'), false);
   assert.equal(attrEl.hasAttribute('data-agy-original-placeholder'), false);
+  loc.dispose();
+});
+
+test('Issue #409 live rescan applies and reverts custom-i18n identity overrides on built-in Chinese DOM nodes', () => {
+  const buttonEl = { closest: sel => sel.split(',').includes('button') ? buttonEl : null };
+  const branchNode = {
+    nodeValue: 'Branch',
+    isConnected: true,
+    parentElement: buttonEl
+  };
+  const document = {
+    nodeType: 9,
+    createTreeWalker() {
+      let done = false;
+      return { nextNode: () => (done ? null : (done = true, branchNode)) };
+    },
+    querySelectorAll: () => []
+  };
+  const ctx = vm.createContext({
+    document,
+    NodeFilter: { SHOW_TEXT: 4 },
+    MutationObserver: class { observe() {} disconnect() {} },
+    __agyToZhTw: toZhTw,
+    __agyInitialSettings: { language: 'zh-CN' },
+    __agyCustomI18n: []
+  });
+  vm.runInContext(readFileSync('lib/native-i18n.js', 'utf8'), ctx);
+  const loc = ctx.__agyLocalization;
+  assert.equal(branchNode.nodeValue, '分支');
+
+  ctx.__agyCustomI18n = [['Branch', 'Branch']];
+  loc.rescan();
+  assert.equal(branchNode.nodeValue, 'Branch');
+
+  ctx.__agyCustomI18n = [];
+  loc.rescan();
+  assert.equal(branchNode.nodeValue, '分支');
   loc.dispose();
 });
 
