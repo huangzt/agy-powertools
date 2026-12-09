@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAccountsStore } from '../lib/accounts.mjs';
+import { subscriptionIdentity } from '../lib/dashboard.mjs';
 import {
   parseOAuthCredential,
   exchangeRefreshToken,
@@ -86,8 +87,18 @@ test('fetchRemoteAccountQuota exchanges expired token, sends Antigravity 2.x UA,
     if (url.includes(':loadCodeAssist')) {
       return makeJsonResponse(200, {
         cloudaicompanionProject: 'proj-123',
-        currentTier: { id: 'free-tier', name: 'Antigravity' },
-        paidTier: { id: 'g1-ultra-tier', name: 'Google AI Ultra' }
+        upgradeSubscriptionUri: 'https://codeassist.google.com/upgrade',
+        currentTier: {
+          id: 'free-tier',
+          name: 'Antigravity',
+          upgradeSubscriptionUri: 'https://codeassist.google.com/upgrade'
+        },
+        paidTier: {
+          id: 'g1-ultra-tier',
+          name: 'Google AI Ultra',
+          description: 'Google AI Ultra',
+          upgradeSubscriptionText: 'You are subscribed to the best Google AI plan.'
+        }
       });
     }
     if (url.includes(':retrieveUserQuotaSummary')) {
@@ -139,6 +150,15 @@ test('fetchRemoteAccountQuota exchanges expired token, sends Antigravity 2.x UA,
   assert.equal(res.ok, true);
   assert.equal(res.groups.length, 2);
   assert.equal(res.tier?.id, 'g1-ultra-tier');
+  assert.equal(res.tier?.upgradeSubscriptionText, 'You are subscribed to the best Google AI plan.');
+  assert.equal(res.tier?.upgradeSubscriptionUri, undefined);
+  assert.deepEqual(subscriptionIdentity(res.tier), {
+    family: 'ultra',
+    multiplier: 20,
+    style: 'ultra20',
+    label: 'Google AI Ultra 20x',
+    id: 'g1-ultra-tier'
+  });
   assert.equal(calls.length, 3);
   assert.equal(calls[2].headers['User-Agent'], 'antigravity/hub/2.36.0');
   assert.equal(calls[2].headers.Authorization, 'Bearer ya29.fresh');
@@ -284,6 +304,103 @@ test('refreshAccountsRemoteQuotas updates inactive accounts without overwriting 
     assert.equal(updatedBackup.syncedAtMs, clock);
     assert.equal(updatedBackup.groups[0].buckets[0].remainingFraction, 0.77);
     assert.equal(updatedBackup.groups[1].buckets[0].remainingFraction, 0.55);
+
+    // Enrich existing g1-ultra-tier with Ultra 20x metadata from paidTier
+    clock += 60_000;
+    const enrich20x = await refreshAccountsRemoteQuotas({
+      dataDir: dir,
+      readCredential: id => vault.readSavedRaw(id),
+      fetcher: async url => {
+        if (url.includes(':loadCodeAssist')) {
+          return makeJsonResponse(200, {
+            cloudaicompanionProject: 'p-backup',
+            paidTier: {
+              id: 'g1-ultra-tier',
+              name: 'Google AI Ultra',
+              description: 'Google AI Ultra',
+              upgradeSubscriptionText: 'You are subscribed to the best Google AI plan.'
+            }
+          });
+        }
+        if (url.includes(':retrieveUserQuotaSummary')) {
+          return makeJsonResponse(200, {
+            groups: [
+              { displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.75, resetTime: '2026-12-04T00:00:00Z' }] },
+              { displayName: 'Claude and GPT models', buckets: [{ bucketId: '3p-weekly', window: 'weekly', remainingFraction: 0.5, resetTime: '2026-12-04T00:00:00Z' }] }
+            ]
+          });
+        }
+        return makeJsonResponse(404, {});
+      },
+      now: () => clock,
+      staggerMs: 0
+    });
+    assert.equal(enrich20x.ok, true);
+    const after20x = store.list().accounts.find(a => a.id === backupId);
+    assert.equal(subscriptionIdentity(after20x.tier).multiplier, 20);
+    assert.equal(subscriptionIdentity(after20x.tier).style, 'ultra20');
+
+    // Subsequent response without enrichment preserves existing 20x metadata
+    clock += 60_000;
+    await refreshAccountsRemoteQuotas({
+      dataDir: dir,
+      readCredential: id => vault.readSavedRaw(id),
+      fetcher: async url => {
+        if (url.includes(':loadCodeAssist')) {
+          return makeJsonResponse(200, {
+            cloudaicompanionProject: 'p-backup',
+            paidTier: { id: 'g1-ultra-tier', name: 'Google AI Ultra' }
+          });
+        }
+        if (url.includes(':retrieveUserQuotaSummary')) {
+          return makeJsonResponse(200, {
+            groups: [
+              { displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.74, resetTime: '2026-12-04T00:00:00Z' }] },
+              { displayName: 'Claude and GPT models', buckets: [{ bucketId: '3p-weekly', window: 'weekly', remainingFraction: 0.5, resetTime: '2026-12-04T00:00:00Z' }] }
+            ]
+          });
+        }
+        return makeJsonResponse(404, {});
+      },
+      now: () => clock,
+      staggerMs: 0
+    });
+    const afterPlain = store.list().accounts.find(a => a.id === backupId);
+    assert.equal(subscriptionIdentity(afterPlain.tier).multiplier, 20);
+
+    // Explicit 5x upgrade metadata updates tier cleanly to Ultra 5x
+    clock += 60_000;
+    await refreshAccountsRemoteQuotas({
+      dataDir: dir,
+      readCredential: id => vault.readSavedRaw(id),
+      fetcher: async url => {
+        if (url.includes(':loadCodeAssist')) {
+          return makeJsonResponse(200, {
+            cloudaicompanionProject: 'p-backup',
+            paidTier: {
+              id: 'g1-ultra-tier',
+              name: 'Google AI Ultra',
+              upgradeSubscriptionUri: 'https://one.google.com/upgrade',
+              upgradeSubscriptionText: 'Upgrade to higher Google AI Ultra limits'
+            }
+          });
+        }
+        if (url.includes(':retrieveUserQuotaSummary')) {
+          return makeJsonResponse(200, {
+            groups: [
+              { displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.73, resetTime: '2026-12-04T00:00:00Z' }] },
+              { displayName: 'Claude and GPT models', buckets: [{ bucketId: '3p-weekly', window: 'weekly', remainingFraction: 0.5, resetTime: '2026-12-04T00:00:00Z' }] }
+            ]
+          });
+        }
+        return makeJsonResponse(404, {});
+      },
+      now: () => clock,
+      staggerMs: 0
+    });
+    const after5x = store.list().accounts.find(a => a.id === backupId);
+    assert.equal(subscriptionIdentity(after5x.tier).multiplier, 5);
+    assert.equal(subscriptionIdentity(after5x.tier).style, 'ultra5');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
