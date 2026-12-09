@@ -99,6 +99,125 @@ Agy Powertools 鼓励社区围绕 Antigravity 2.0 生态开发轻量、可独立
 - `releasesUrl`（可选）必须位于同一仓库路径下（如 `https://github.com/<owner>/<repo>/releases`）。
 - 仓库必须包含开源许可证、`plugin.json`、清晰的中文或英文 README，以及安全与卸载说明。
 
+### 6. 接入子智能体后端适配器协议 v1 (`subagent-adapter.json`)
+
+如果你希望将其他本地 AI CLI 或工具（例如 Cursor CLI、Aider、OpenCode、Gemini CLI 等）作为 **子智能体 (Powertools)** 的执行后端接入，无需修改 Powertools 源码，只需在伴生插件根目录增加一份 `subagent-adapter.json` 清单和对应的 Node.js 适配器脚本即可。
+
+#### 目录结构与清单格式
+
+```text
+~/.gemini/config/plugins/
+  agy-powertools-mods-cursor-cli/
+    plugin.json
+    subagent-adapter.json
+    adapter.mjs
+```
+
+`subagent-adapter.json`（普通文件，上限 `32 KiB`，拒绝符号链接与目录越界）：
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "cursor-cli",
+  "displayName": "Cursor CLI",
+  "runtime": "node",
+  "entry": "adapter.mjs",
+  "defaultModel": "auto",
+  "description": {
+    "zh-CN": "将本机 Cursor CLI 接入 Powertools 子智能体面板与官方 MCP。",
+    "en": "Bridge local Cursor CLI into Powertools Subagents and official MCP."
+  },
+  "capabilities": {
+    "streaming": true,
+    "resume": true,
+    "images": false,
+    "efforts": ["low", "medium", "high"],
+    "permissions": ["read-only", "workspace-write", "workspace-exec"]
+  }
+}
+```
+
+- `id` 必须匹配 `/^[a-z0-9][a-z0-9-]{1,31}$/`，且不能使用保留名（`codex`、`claude`、`api`、`cli`、`auto`、`default`、`ext`、`adapter`、`mod`、`system`、`builtin`）。
+- `runtime` 在协议 v1 中固定为 `"node"`；`entry` 必须是插件目录内的相对 `.mjs` / `.cjs` / `.js` 文件（不允许绝对路径、`..` 或符号链接）。
+- **显式信任开关（默认不执行）**：Powertools 发现 `subagent-adapter.json` 后**不会**自动探测或运行适配器。用户必须在 **设置 -> 高级功能 -> 插件的插件** 中手动开启该插件卡片弹窗里的「启用为子智能体后端」开关（保存在本机 `trustedCompanionAdapters`，且不会随设置导出/导入或 WebDAV 跨设备同步）后，该适配器才会以 `mod:<id>::default` / `mod:<id>::<model>` 目标出现在子智能体模型选择器和 MCP 工具中。
+- **进程隔离与权限上限**：Powertools 以 `shell: false`、`ELECTRON_RUN_AS_NODE=1` 启动 Node 子进程，剔除 `ANTIGRAVITY_*` / `AGY_POWERTOOLS_*` / `AGY_SWITCH_*` / `NODE_OPTIONS` 等内部环境变量，并在执行前将请求的 `permission` 严格钳制在用户全局上限与适配器声明的 `capabilities.permissions` 交集之内。
+
+#### NDJSON Stdio 协议 (`probe` / `run`)
+
+Powertools 会以 `[entry, action]` 启动适配器，并在 `stdin` 写入一行 JSON 请求后立即关闭 `stdin`：
+
+1. **`probe` 探测请求**（4 秒超时，60 秒缓存）：
+   - `stdin`: `{"protocolVersion":1,"action":"probe","adapterId":"cursor-cli","modId":"agy-powertools-mods-cursor-cli"}`
+   - `stdout` 输出单行 JSON：
+     ```json
+     {"available":true,"version":"1.2.0","defaultModel":"auto","models":[{"model":"auto","displayName":"Auto"},{"model":"claude-sonnet-4","contextWindow":200000,"supportedEfforts":["low","medium","high"]}]}
+     ```
+2. **`run` 执行请求**：
+   - `stdin`: `{"protocolVersion":1,"action":"run","adapterId":"cursor-cli","prompt":"...","systemPrompt":"...","cwd":"/abs/project","permission":"read-only","model":"auto","reasoningEffort":"medium","sessionId":"","ephemeral":false}`
+   - `stdout` 逐行输出 NDJSON 事件（单行上限 `4 MiB`）：
+     - `{"type":"init","sessionId":"cur_123","model":"claude-sonnet-4","contextWindow":200000}`
+     - `{"type":"phase","phase":"thinking"}`（支持 `starting` / `thinking` / `tool` / `answering` / `finishing`）
+     - `{"type":"thinking","text":"..."}`
+     - `{"type":"tool_start","id":"t1","name":"edit_file","path":"src/app.js"}`
+     - `{"type":"tool_end","id":"t1","ok":true,"path":"src/app.js","added":12,"removed":3}`
+     - `{"type":"delta","text":"部分输出..."}`
+     - `{"type":"usage","inputTokens":1200,"outputTokens":340,"cachedInputTokens":400,"totalTokens":1540}`
+     - `{"type":"done","text":"最终回答","sessionId":"cur_123","model":"claude-sonnet-4","resumeCommand":"cursor-agent --resume cur_123"}`
+     - 异常时输出 `{"type":"error","code":"auth-required","message":"Please sign in first"}` 并以非 0 码退出。
+
+#### 最小可运行适配器骨架 (`adapter.mjs`)
+
+```js
+import { spawn } from 'node:child_process';
+
+const emit = obj => process.stdout.write(JSON.stringify(obj) + '\n');
+const readReq = async () => {
+  let raw = '';
+  for await (const chunk of process.stdin) raw += chunk;
+  return JSON.parse(raw || '{}');
+};
+
+const req = await readReq();
+if (req.action === 'probe') {
+  const check = spawn('agent', ['--version'], { shell: false, windowsHide: true });
+  let out = '';
+  check.stdout.on('data', d => { out += d; });
+  check.on('error', () => { emit({ available: false, error: 'CLI not found in PATH' }); process.exit(0); });
+  check.on('close', code => {
+    emit({
+      available: code === 0,
+      version: out.trim().slice(0, 40),
+      defaultModel: 'auto',
+      models: [{ model: 'auto', displayName: 'Auto' }]
+    });
+  });
+} else if (req.action === 'run') {
+  emit({ type: 'init', model: req.model || 'auto' });
+  const args = ['-p', '--output-format', 'text'];
+  if (req.model && req.model !== 'auto') args.push('--model', req.model);
+  if (req.sessionId) args.push('--resume', req.sessionId);
+  if (req.permission === 'read-only') args.push('--mode', 'ask');
+  args.push(req.systemPrompt ? `${req.systemPrompt}\n\n${req.prompt}` : req.prompt);
+
+  const child = spawn('agent', args, { cwd: req.cwd, shell: false, windowsHide: true });
+  let fullText = '';
+  let errText = '';
+  child.stdout.setEncoding('utf8').on('data', chunk => {
+    fullText += chunk;
+    emit({ type: 'delta', text: chunk });
+  });
+  child.stderr.setEncoding('utf8').on('data', chunk => { errText += chunk; });
+  child.on('error', err => { emit({ type: 'error', message: err.message }); process.exit(1); });
+  child.on('close', code => {
+    if (code !== 0) {
+      emit({ type: 'error', message: errText.trim() || `CLI exited with code ${code}` });
+      process.exit(1);
+    }
+    emit({ type: 'done', text: fullText.trim(), model: req.model || 'auto' });
+  });
+}
+```
+
 ---
 
 ## English Guide
@@ -171,3 +290,50 @@ Open a Pull Request against this repository adding an entry to `mods` in `plugin
 - `repoUrl` must be a public `https://github.com/<owner>/<repo>` URL (no HTTP, no non-GitHub hosts, no credentials, no query parameters).
 - `releasesUrl` (optional) must stay under the same GitHub repository path.
 - Provide concise bilingual `summary` and honest `riskNote` (`zh-CN` and `en`), plus an open-source license and clear install/uninstall docs in your repository.
+
+### 6. Subagent Adapter Protocol v1 (`subagent-adapter.json`)
+
+To plug any external local AI CLI or custom workflow (such as Cursor CLI, Aider, OpenCode, or Gemini CLI) into **Subagents (Powertools)** and the official MCP server without modifying Powertools itself, include a `subagent-adapter.json` manifest and a Node.js entry script in your companion mod directory.
+
+#### Manifest Format (`subagent-adapter.json`)
+
+Regular file only (`<= 32 KiB`), no symlinks, entry strictly contained inside your plugin folder:
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "cursor-cli",
+  "displayName": "Cursor CLI",
+  "runtime": "node",
+  "entry": "adapter.mjs",
+  "defaultModel": "auto",
+  "description": {
+    "zh-CN": "将本机 Cursor CLI 接入 Powertools 子智能体面板与官方 MCP。",
+    "en": "Bridge local Cursor CLI into Powertools Subagents and official MCP."
+  },
+  "capabilities": {
+    "streaming": true,
+    "resume": true,
+    "images": false,
+    "efforts": ["low", "medium", "high"],
+    "permissions": ["read-only", "workspace-write", "workspace-exec"]
+  }
+}
+```
+
+- `id` must match `/^[a-z0-9][a-z0-9-]{1,31}$/` and must not use reserved IDs (`codex`, `claude`, `api`, `cli`, `auto`, `default`, `ext`, `adapter`, `mod`, `system`, `builtin`).
+- `runtime` must be `"node"` in v1; `entry` must be a relative `.mjs`, `.cjs`, or `.js` path inside the plugin directory (no absolute paths, `..`, or symlinks).
+- **Explicit opt-in trust (zero auto-execution)**: Powertools never probes or runs an adapter automatically on discovery. Users must explicitly enable **Enable as subagent backend** inside the plugin's popover under **Settings -> Advanced -> Plugins for Powertools**. Trust is stored locally in `trustedCompanionAdapters` and excluded from settings export/import and WebDAV sync.
+- **Target naming**: Once trusted, the adapter appears in the Subagents model picker and MCP tools as `mod:<id>::default` and `mod:<id>::<model>`.
+- **Subprocess isolation & permission clamping**: Powertools launches the adapter with `shell: false`, `ELECTRON_RUN_AS_NODE=1`, scrubs `ANTIGRAVITY_*` / `AGY_POWERTOOLS_*` / `AGY_SWITCH_*` / `NODE_OPTIONS` environment variables, and clamps every run's `permission` to the intersection of the user's configured ceiling and `capabilities.permissions`.
+
+#### NDJSON Stdio Contract (`probe` / `run`)
+
+Powertools invokes `node <entry> <action>`, writes a single JSON line to `stdin`, and closes `stdin`:
+
+1. **`probe`** (4s timeout, cached 60s):
+   - `stdin`: `{"protocolVersion":1,"action":"probe","adapterId":"cursor-cli","modId":"agy-powertools-mods-cursor-cli"}`
+   - `stdout`: single JSON object `{ "available": true, "version": "1.2.0", "defaultModel": "auto", "defaultEffort": "", "models": [{ "model": "auto", "displayName": "Auto", "contextWindow": 200000, "supportedEfforts": ["low", "medium", "high"] }] }`
+2. **`run`**:
+   - `stdin`: `{"protocolVersion":1,"action":"run","adapterId":"cursor-cli","prompt":"...","systemPrompt":"...","cwd":"/abs/project","permission":"read-only","model":"auto","reasoningEffort":"medium","sessionId":"","ephemeral":false}`
+   - `stdout`: NDJSON stream (`<= 4 MiB` per line) emitting `init`, `phase`, `thinking`, `tool_start`, `tool_end`, `delta`, `usage`, `done`, or `error` events (see the Chinese section above for the complete ~45-line runnable `adapter.mjs` starter skeleton).

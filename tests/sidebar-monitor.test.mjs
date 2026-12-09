@@ -8,6 +8,455 @@ const clientSrc = readFileSync(new URL('../lib/native-client.js', import.meta.ur
 const monitorSrc = readFileSync(new URL('../lib/native-sidebar-monitor.js', import.meta.url), 'utf8');
 const uiSrc = readFileSync(new URL('../lib/native-ui.js', import.meta.url), 'utf8');
 
+test('sidebar title context is opt-in and clears prefixes on reused rows or disposal', () => {
+  const attributes = new Map();
+  const label = {
+    textContent: 'Write release notes',
+    getAttribute: key => attributes.get(key),
+    setAttribute: (key, value) => attributes.set(key, value),
+    removeAttribute: key => attributes.delete(key)
+  };
+  let id = 'example';
+  const row = {
+    getAttribute: () => id,
+    querySelector: selector => selector === 'span.truncate' ? label : null
+  };
+  const document = {
+    querySelectorAll: selector => selector === '[data-testid="conversation-row-sidebar"][data-cascade-id]' ? [row] : []
+  };
+  const context = vm.createContext({ document, setTimeout, clearTimeout });
+  vm.runInContext(monitorSrc, context);
+  let enabled = false;
+  const monitor = context.__agySidebarMonitor({
+    document,
+    options: () => ({ enabled: true, sidebarTitleContext: enabled }),
+    adapter: { sidebarTitlePrefixes: ids => new Map([...ids].filter(value => value === 'example').map(value => [value, { date: '12-01', project: 'Example' }])) }
+  });
+  const prefix = 'data-agy-sidebar-title-prefix';
+  monitor.sync();
+  assert.equal(attributes.has(prefix), false);
+  enabled = true;
+  monitor.sync();
+  assert.equal(attributes.get(prefix), '12-01 Example');
+  assert.equal(label.textContent, 'Write release notes');
+  id = 'unavailable';
+  monitor.sync();
+  assert.equal(attributes.has(prefix), false);
+  id = 'example';
+  monitor.sync();
+  enabled = false;
+  monitor.sync();
+  assert.equal(attributes.has(prefix), false);
+  enabled = true;
+  monitor.sync();
+  monitor.dispose();
+  assert.equal(attributes.has(prefix), false);
+});
+
+test('sidebar title context skips inline-rename rows, ignores muted subtitle spans, and clears stale prefix nodes', () => {
+  const makeNode = (tag, { className = '', attrs = {}, textContent = '' } = {}) => {
+    const map = new Map(Object.entries(attrs));
+    const children = [];
+    const el = {
+      tagName: tag.toUpperCase(),
+      className,
+      textContent,
+      parentElement: null,
+      children,
+      append(...items) {
+        for (const item of items) {
+          item.parentElement = this;
+          children.push(item);
+        }
+      },
+      remove() {
+        if (!this.parentElement) return;
+        const idx = this.parentElement.children.indexOf(this);
+        if (idx >= 0) this.parentElement.children.splice(idx, 1);
+        this.parentElement = null;
+      },
+      getAttribute: k => map.has(k) ? map.get(k) : null,
+      setAttribute: (k, v) => map.set(k, String(v)),
+      removeAttribute: k => map.delete(k),
+      hasAttribute: k => map.has(k),
+      contains(target) {
+        for (let cur = target; cur; cur = cur.parentElement) if (cur === this) return true;
+        return false;
+      },
+      matches(sel) {
+        return sel.split(',').some(raw => {
+          const s = raw.trim();
+          if (s === '[data-testid="conversation-row-sidebar"][data-cascade-id]') return this.getAttribute('data-testid') === 'conversation-row-sidebar' && this.hasAttribute('data-cascade-id');
+          if (s === '[data-testid="inline-edit-input"]') return this.getAttribute('data-testid') === 'inline-edit-input';
+          if (s === 'span.truncate') return this.tagName === 'SPAN' && this.className.split(/\s+/).includes('truncate');
+          if (s === '.text-muted-foreground') return this.className.split(/\s+/).includes('text-muted-foreground');
+          if (s === '[data-agy-powertools-root]') return this.hasAttribute('data-agy-powertools-root');
+          if (s === '[data-testid="subagent-node"]') return this.getAttribute('data-testid') === 'subagent-node';
+          if (s === '[data-agy-sidebar-title-prefix]') return this.hasAttribute('data-agy-sidebar-title-prefix');
+          return false;
+        });
+      },
+      closest(sel) {
+        for (let cur = this; cur; cur = cur.parentElement) if (cur.matches(sel)) return cur;
+        return null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = node => {
+          for (const ch of node.children) {
+            if (ch.matches(sel)) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(this);
+        return out;
+      },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+    };
+    return el;
+  };
+
+  const root = makeNode('div');
+  // Row 1: has muted subtitle BEFORE title span (or after), should stamp title span only
+  const row1 = makeNode('div', { attrs: { 'data-testid': 'conversation-row-sidebar', 'data-cascade-id': 'c1' } });
+  const mutedWrap1 = makeNode('div', { className: 'text-muted-foreground text-xs' });
+  const subtitle1 = makeNode('span', { className: 'truncate', textContent: 'my-branch' });
+  mutedWrap1.append(subtitle1);
+  const title1 = makeNode('span', { className: 'truncate font-medium', textContent: 'Fix sidebar prefix' });
+  row1.append(mutedWrap1, title1);
+
+  // Row 2: currently inline-renaming; only has inline-edit-input + muted subtitle span
+  const row2 = makeNode('div', { attrs: { 'data-testid': 'conversation-row-sidebar', 'data-cascade-id': 'c2' } });
+  const editInput = makeNode('input', { attrs: { 'data-testid': 'inline-edit-input' } });
+  const mutedWrap2 = makeNode('div', { className: 'text-muted-foreground' });
+  const subtitle2 = makeNode('span', { className: 'truncate', textContent: 'Project subtitle' });
+  mutedWrap2.append(subtitle2);
+  row2.append(editInput, mutedWrap2);
+
+  // Row 3: stale externally stamped node (e.g., from a previous instance)
+  const staleNode = makeNode('span', { className: 'truncate', attrs: { 'data-agy-sidebar-title-prefix': '11-30 Stale｜' }, textContent: 'Orphan' });
+
+  root.append(row1, row2, staleNode);
+  const document = {
+    querySelectorAll: sel => root.querySelectorAll(sel),
+    querySelector: sel => root.querySelector(sel)
+  };
+  const context = vm.createContext({ document, setTimeout, clearTimeout });
+  vm.runInContext(monitorSrc, context);
+
+  let enabled = true;
+  const requestedIds = [];
+  const monitor = context.__agySidebarMonitor({
+    document,
+    options: () => ({ enabled: true, sidebarTitleContext: enabled, sidebarRunningBeam: false, sidebarRunningGroup: false }),
+    adapter: {
+      sidebarTitlePrefixes: ids => {
+        const list = [...ids];
+        requestedIds.push(list);
+        return new Map(list.map(id => [id, { date: '12-01', project: `Proj-${id}` }]));
+      }
+    }
+  });
+
+  const attr = 'data-agy-sidebar-title-prefix';
+  monitor.sync();
+  assert.deepEqual(requestedIds.at(-1), ['c1']);
+  // Row 1 has a native muted subtitle, so project name is deduplicated to date-only
+  assert.equal(title1.getAttribute(attr), '12-01');
+  assert.equal(subtitle1.hasAttribute(attr), false);
+  assert.equal(subtitle2.hasAttribute(attr), false);
+  assert.equal(staleNode.hasAttribute(attr), false, 'stale prefix attribute should be cleared');
+
+  // Row 1 enters inline rename: title1 replaced by input, only subtitle1 remains
+  title1.remove();
+  const editInput1 = makeNode('input', { attrs: { 'data-testid': 'inline-edit-input' } });
+  row1.append(editInput1);
+  monitor.sync();
+  assert.equal(title1.hasAttribute(attr), false);
+  assert.equal(subtitle1.hasAttribute(attr), false);
+
+  // Restore row 1 and test disable + stale cleanup on dispose
+  editInput1.remove();
+  row1.append(title1);
+  monitor.sync();
+  assert.equal(title1.getAttribute(attr), '12-01');
+  staleNode.setAttribute(attr, '11-30 Stale');
+  enabled = false;
+  monitor.sync();
+  assert.equal(title1.hasAttribute(attr), false);
+  assert.equal(staleNode.hasAttribute(attr), false);
+
+  enabled = true;
+  monitor.sync();
+  assert.equal(title1.getAttribute(attr), '12-01');
+  staleNode.setAttribute(attr, '11-30 Stale');
+  monitor.dispose();
+  assert.equal(title1.hasAttribute(attr), false);
+  assert.equal(staleNode.hasAttribute(attr), false);
+});
+
+test('sidebar title context deduplicates native project context in grouped and subtitled rows and clamps fallback project names', () => {
+  const makeNode = (tag, { className = '', attrs = {}, textContent = '' } = {}) => {
+    const map = new Map(Object.entries(attrs));
+    const children = [];
+    const el = {
+      tagName: tag.toUpperCase(),
+      className,
+      textContent,
+      parentElement: null,
+      children,
+      append(...items) {
+        for (const item of items) {
+          item.parentElement = this;
+          children.push(item);
+        }
+      },
+      remove() {
+        if (!this.parentElement) return;
+        const idx = this.parentElement.children.indexOf(this);
+        if (idx >= 0) this.parentElement.children.splice(idx, 1);
+        this.parentElement = null;
+      },
+      getAttribute: k => map.has(k) ? map.get(k) : null,
+      setAttribute: (k, v) => map.set(k, String(v)),
+      removeAttribute: k => map.delete(k),
+      hasAttribute: k => map.has(k),
+      contains(target) {
+        for (let cur = target; cur; cur = cur.parentElement) if (cur === this) return true;
+        return false;
+      },
+      matches(sel) {
+        return sel.split(',').some(raw => {
+          const s = raw.trim();
+          if (s === '[data-testid="conversation-row-sidebar"][data-cascade-id]') return this.getAttribute('data-testid') === 'conversation-row-sidebar' && this.hasAttribute('data-cascade-id');
+          if (s === '[data-testid="inline-edit-input"]') return this.getAttribute('data-testid') === 'inline-edit-input';
+          if (s === 'span.truncate') return this.tagName === 'SPAN' && this.className.split(/\s+/).includes('truncate');
+          if (s === '.text-muted-foreground') return this.className.split(/\s+/).includes('text-muted-foreground');
+          if (s === '[data-agy-powertools-root]') return this.hasAttribute('data-agy-powertools-root');
+          if (s === '[data-testid="subagent-node"]') return this.getAttribute('data-testid') === 'subagent-node';
+          if (s === '[data-agy-sidebar-title-prefix]') return this.hasAttribute('data-agy-sidebar-title-prefix');
+          return false;
+        });
+      },
+      closest(sel) {
+        for (let cur = this; cur; cur = cur.parentElement) if (cur.matches(sel)) return cur;
+        return null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = node => {
+          for (const ch of node.children) {
+            if (ch.matches(sel)) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(this);
+        return out;
+      },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+    };
+    return el;
+  };
+
+  const root = makeNode('div');
+  // 1. Grouped row via pl-[30px] indentation class -> date only
+  const groupedClassRow = makeNode('div', {
+    className: 'agy-sidebar-row pl-[30px] flex items-center',
+    attrs: { 'data-testid': 'conversation-row-sidebar', 'data-cascade-id': 'r-grouped-class' }
+  });
+  const groupedClassTitle = makeNode('span', { className: 'truncate', textContent: 'Fix build' });
+  groupedClassRow.append(groupedClassTitle);
+
+  // 2. Grouped row via React fiber groupBy: 'project' (4 fibers up) -> date only
+  const groupedFiberRow = makeNode('div', {
+    className: 'agy-sidebar-row flex items-center',
+    attrs: { 'data-testid': 'conversation-row-sidebar', 'data-cascade-id': 'r-grouped-fiber' }
+  });
+  const groupedFiberTitle = makeNode('span', { className: 'truncate', textContent: 'Review PR' });
+  groupedFiberRow.append(groupedFiberTitle);
+
+  // 3. Ungrouped row with native .text-muted-foreground subtitle -> date only
+  const subtitledRow = makeNode('div', {
+    className: 'agy-sidebar-row flex items-center',
+    attrs: { 'data-testid': 'conversation-row-sidebar', 'data-cascade-id': 'r-subtitled' }
+  });
+  const subtitledTitle = makeNode('span', { className: 'truncate', textContent: 'Investigate crash' });
+  const nativeSubtitle = makeNode('div', { className: 'text-muted-foreground text-xs' });
+  nativeSubtitle.append(makeNode('span', { className: 'truncate', textContent: 'agy-powertools' }));
+  subtitledRow.append(subtitledTitle, nativeSubtitle);
+
+  // 4. Ungrouped row with NO native subtitle -> date + project (no fullwidth bar, no middle dot)
+  const ungroupedRow = makeNode('div', {
+    className: 'agy-sidebar-row flex items-center',
+    attrs: { 'data-testid': 'conversation-row-sidebar', 'data-cascade-id': 'r-ungrouped' }
+  });
+  const ungroupedTitle = makeNode('span', { className: 'truncate', textContent: 'Write changelog' });
+  // Powertools-owned / subagent muted elements and empty icons must NOT count as a native subtitle
+  const ptMuted = makeNode('span', { className: 'text-muted-foreground', attrs: { 'data-agy-powertools-root': 'badge' }, textContent: 'PT' });
+  const subNode = makeNode('div', { attrs: { 'data-testid': 'subagent-node' } });
+  subNode.append(makeNode('span', { className: 'text-muted-foreground', textContent: 'Subagent' }));
+  const emptyMuted = makeNode('span', { className: 'text-muted-foreground', textContent: '   ' });
+  ungroupedRow.append(ungroupedTitle, ptMuted, subNode, emptyMuted);
+
+  // 5. Ungrouped row with very long project name -> clamped to 16 chars + ellipsis
+  const longProjRow = makeNode('div', {
+    className: 'agy-sidebar-row flex items-center',
+    attrs: { 'data-testid': 'conversation-row-sidebar', 'data-cascade-id': 'r-long-proj' }
+  });
+  const longProjTitle = makeNode('span', { className: 'truncate', textContent: 'Refactor parser' });
+  longProjRow.append(longProjTitle);
+
+  // 6. Ungrouped row with empty project -> date only
+  const noProjRow = makeNode('div', {
+    className: 'agy-sidebar-row flex items-center',
+    attrs: { 'data-testid': 'conversation-row-sidebar', 'data-cascade-id': 'r-no-proj' }
+  });
+  const noProjTitle = makeNode('span', { className: 'truncate', textContent: 'Quick scratch' });
+  noProjRow.append(noProjTitle);
+
+  root.append(groupedClassRow, groupedFiberRow, subtitledRow, ungroupedRow, longProjRow, noProjRow);
+  const document = {
+    querySelectorAll: sel => root.querySelectorAll(sel),
+    querySelector: sel => root.querySelector(sel)
+  };
+  const fiberMap = new Map([
+    [groupedFiberRow, { return: { return: { return: { return: { memoizedProps: { groupBy: 'project' } } } } } }],
+    [ungroupedRow, { memoizedProps: { groupBy: 'none' } }]
+  ]);
+  const entries = new Map([
+    ['r-grouped-class', { date: '12-01', project: 'CoreApp' }],
+    ['r-grouped-fiber', { date: '12-01', project: 'CoreApp' }],
+    ['r-subtitled', { date: '12-01', project: 'agy-powertools' }],
+    ['r-ungrouped', { date: '12-01', project: 'Powertools' }],
+    ['r-long-proj', { date: '12-01', project: 'super-long-workspace-project-name' }],
+    ['r-no-proj', { date: '12-01', project: '' }]
+  ]);
+
+  const context = vm.createContext({ document, setTimeout, clearTimeout });
+  vm.runInContext(monitorSrc, context);
+  const monitor = context.__agySidebarMonitor({
+    document,
+    options: () => ({ enabled: true, sidebarTitleContext: true, sidebarRunningBeam: false, sidebarRunningGroup: false }),
+    adapter: {
+      fiber: el => fiberMap.get(el) || null,
+      sidebarTitlePrefixes: ids => new Map([...ids].filter(id => entries.has(id)).map(id => [id, entries.get(id)]))
+    }
+  });
+
+  const attr = 'data-agy-sidebar-title-prefix';
+  monitor.sync();
+  assert.equal(groupedClassTitle.getAttribute(attr), '12-01');
+  assert.equal(groupedFiberTitle.getAttribute(attr), '12-01');
+  assert.equal(subtitledTitle.getAttribute(attr), '12-01');
+  assert.equal(ungroupedTitle.getAttribute(attr), '12-01 Powertools');
+  assert.equal(longProjTitle.getAttribute(attr), '12-01 super-long-works\u2026');
+  assert.equal(noProjTitle.getAttribute(attr), '12-01');
+
+  for (const el of [groupedClassTitle, groupedFiberTitle, subtitledTitle, ungroupedTitle, longProjTitle, noProjTitle]) {
+    const val = el.getAttribute(attr) || '';
+    assert.equal(val.includes('｜'), false, 'prefix must never include fullwidth bar');
+    assert.equal(/[\u00b7\u2022\u2027\u30fb]/.test(val), false, 'prefix must never include forbidden middle dot');
+  }
+
+  // Removing native subtitle dynamically causes project name fallback to appear on next sync
+  nativeSubtitle.remove();
+  monitor.sync();
+  assert.equal(subtitledTitle.getAttribute(attr), '12-01 agy-powertools');
+
+  // Switching fiber groupBy from 'project' to 'none' switches from date-only to date + project
+  fiberMap.set(groupedFiberRow, { memoizedProps: { groupBy: 'none' } });
+  monitor.sync();
+  assert.equal(groupedFiberTitle.getAttribute(attr), '12-01 CoreApp');
+
+  // Switching fiber groupBy to 'repo' or 'location' hides project name again
+  fiberMap.set(groupedFiberRow, { return: { memoizedProps: { groupBy: 'repo' } } });
+  monitor.sync();
+  assert.equal(groupedFiberTitle.getAttribute(attr), '12-01');
+  fiberMap.set(groupedFiberRow, { return: { memoizedProps: { groupBy: 'location' } } });
+  monitor.sync();
+  assert.equal(groupedFiberTitle.getAttribute(attr), '12-01');
+
+  monitor.dispose();
+  assert.equal(ungroupedTitle.hasAttribute(attr), false);
+});
+
+test('sidebar title context subscribes to Redux store even when beam and running group are OFF', () => {
+  const attrs = new Map();
+  const label = {
+    textContent: 'Initial title',
+    getAttribute: k => attrs.has(k) ? attrs.get(k) : null,
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    removeAttribute: k => attrs.delete(k)
+  };
+  const row = {
+    getAttribute: k => k === 'data-cascade-id' ? 'c-async' : null,
+    querySelector: sel => sel === 'span.truncate' ? label : null
+  };
+  const document = {
+    querySelectorAll: sel => sel === '[data-testid="conversation-row-sidebar"][data-cascade-id]' ? [row] : []
+  };
+  let storeListener = null;
+  let unsubCount = 0;
+  let scheduledFn = null;
+  const context = vm.createContext({
+    document,
+    setTimeout: fn => { scheduledFn = fn; return 1; },
+    clearTimeout: () => { scheduledFn = null; }
+  });
+  vm.runInContext(monitorSrc, context);
+
+  let opts = { enabled: true, sidebarTitleContext: true, sidebarRunningBeam: false, sidebarRunningGroup: false };
+  let hydrated = false;
+  let renamedPrefix = { date: '12-01', project: 'Alpha' };
+  const monitor = context.__agySidebarMonitor({
+    document,
+    options: () => opts,
+    adapter: {
+      subscribeStore: fn => {
+        storeListener = fn;
+        return () => { unsubCount++; storeListener = null; };
+      },
+      sidebarTitlePrefixes: ids => {
+        if (!hydrated) return new Map();
+        return new Map([...ids].map(id => [id, renamedPrefix]));
+      }
+    }
+  });
+
+  // Initial sync before async store hydration: subscribed to store even though beam & group are false!
+  monitor.sync();
+  assert.equal(typeof storeListener, 'function', 'store subscription must attach for sidebarTitleContext alone');
+  assert.equal(attrs.has('data-agy-sidebar-title-prefix'), false);
+
+  // Store hydrates asynchronously -> listener schedules sync -> prefix appears immediately
+  hydrated = true;
+  storeListener();
+  assert.equal(typeof scheduledFn, 'function');
+  scheduledFn();
+  assert.equal(attrs.get('data-agy-sidebar-title-prefix'), '12-01 Alpha');
+
+  // Background title translate / project update changes prefix via store update
+  renamedPrefix = { date: '12-01', project: 'Beta' };
+  storeListener();
+  scheduledFn();
+  assert.equal(attrs.get('data-agy-sidebar-title-prefix'), '12-01 Beta');
+
+  // Enabling and then disabling beam must NOT drop store subscription while sidebarTitleContext stays ON
+  opts = { enabled: true, sidebarTitleContext: true, sidebarRunningBeam: true, sidebarRunningGroup: false };
+  monitor.sync();
+  opts = { enabled: true, sidebarTitleContext: true, sidebarRunningBeam: false, sidebarRunningGroup: false };
+  monitor.sync();
+  assert.equal(typeof storeListener, 'function', 'store subscription must remain active while sidebarTitleContext is ON');
+
+  // Turning sidebarTitleContext OFF unsubscribes from store and removes prefix
+  opts = { enabled: true, sidebarTitleContext: false, sidebarRunningBeam: false, sidebarRunningGroup: false };
+  monitor.sync();
+  assert.equal(unsubCount, 1);
+  assert.equal(storeListener, null);
+  assert.equal(attrs.has('data-agy-sidebar-title-prefix'), false);
+  monitor.dispose();
+});
+
 function createMiniDom() {
   const makeEl = (tagName = 'DIV', props = {}) => {
     const attrs = new Map();
@@ -651,11 +1100,16 @@ test('sidebar monitor decorates running rows with flowing beam, hides only 4-dot
   assert.match(css, /data-agy-sb-palette="quota"\]\[data-agy-sb-quota-tone="warning"\]/);
   assert.match(css, /data-agy-sb-palette="quota"\]\[data-agy-sb-quota-tone="critical"\]/);
   assert.match(css, /\.pt-run-list\{[^}]*padding:1px 0 2px;/);
-  for (const [part, size] of Object.entries({ title: 14, meta: 12, toggle: 13, count: 11, badge: 11 })) {
+  assert.doesNotMatch(css, /\.pt-run-group\{[^}]*border-(?:top|bottom):/);
+  assert.match(css, /\.pt-run-title\{[^}]*font-size:var\(--pt-run-title-size,13px\);/);
+  assert.match(css, /\.pt-run-title\{[^}]*color:var\(--pt-run-title-color,var\(--secondary-foreground,var\(--foreground\)\)\);/);
+  assert.match(css, /\.pt-run-toggle\{[^}]*font-size:var\(--pt-run-head-size,12px\);/);
+  for (const [part, size] of Object.entries({ meta: 12, count: 11, badge: 11 })) {
     assert.match(css, new RegExp(`\\.pt-run-${part}\\{[^}]*font-size:${size}px;`));
   }
   assert.match(css, /\.pt-run-title\{[^}]*text-overflow:ellipsis;[^}]*white-space:nowrap;/);
-  assert.match(css, /\.pt-run-item\{[^}]*padding:6px 8px;/);
+  assert.match(css, /\.pt-run-item\{[^}]*padding:5px var\(--pt-run-pad-x,8px\);/);
+  assert.match(css, /\.pt-run-resize-bar\{[^}]*opacity:0;/);
   // Must NEVER override position on native sidebar children (breaks Antigravity's absolute inset-0 row link)
   assert.doesNotMatch(css, /:not\(\.agy-sb-beam-layer\)\{[^}]*position:relative/);
   assert.doesNotMatch(css, /conic-gradient|offset-path|pt-run-head-dot|pt-run-pause-btn/);
@@ -975,7 +1429,7 @@ test('Settings panel renders sidebar running beam palette, hide-spinner toggle, 
     return expand(panels.Settings());
   };
 
-  const onTree = renderWith({ enabled: true, language: 'zh-CN', composerWorkingBeam: true, composerWorkingBeamPalette: 'quota', composerWorkingBeamSpeed: 125, sidebarRunningBeam: true, sidebarRunningBeamPalette: 'sync', sidebarRunningBeamStyle: 'pulse-outside', sidebarRunningBeamSpeed: 150, sidebarHideNativeSpinner: true, sidebarRunningGroup: true, sidebarProjectLimit: 0 });
+  const onTree = renderWith({ enabled: true, language: 'zh-CN', composerWorkingBeam: true, composerWorkingBeamPalette: 'quota', composerWorkingBeamSpeed: 125, composerWorkingBeamThickness: 60, sidebarRunningBeam: true, sidebarRunningBeamPalette: 'sync', sidebarRunningBeamStyle: 'pulse-outside', sidebarRunningBeamSpeed: 150, sidebarHideNativeSpinner: true, sidebarRunningGroup: true, sidebarProjectLimit: 0 });
   const panelStyleEl = document.head.children.find(el => el.dataset?.agyPanelStyle !== undefined);
   assert.ok(panelStyleEl);
   assert.match(panelStyleEl.textContent, /\.pt-bubble-panel\{padding:12px 12px 14px;/);
@@ -1010,6 +1464,10 @@ test('Settings panel renders sidebar running beam palette, hide-spinner toggle, 
   const composerSpeedSlider = onNodes.find(n => n.props?.['data-testid'] === 'agy-beam-speed-slider');
   assert.equal(composerSpeedSlider?.props?.value, 125);
   assert.equal(collectText(onNodes.find(n => n.props?.['data-testid'] === 'agy-beam-speed-value')), '1.25x');
+  assert.ok(onNodes.find(n => n.props?.['data-testid'] === 'agy-setting-row-composerWorkingBeamThickness'));
+  const composerThicknessSlider = onNodes.find(n => n.props?.['data-testid'] === 'agy-beam-thickness-slider');
+  assert.equal(composerThicknessSlider?.props?.value, 60);
+  assert.equal(collectText(onNodes.find(n => n.props?.['data-testid'] === 'agy-beam-thickness-value')), '60%');
   assert.ok(onNodes.find(n => n.props?.['data-testid'] === 'agy-setting-row-sidebarRunningBeamSpeed'));
   const sbSpeedSlider = onNodes.find(n => n.props?.['data-testid'] === 'agy-sidebar-beam-speed-slider');
   assert.equal(sbSpeedSlider?.props?.value, 150);
@@ -1040,12 +1498,14 @@ test('Settings panel renders sidebar running beam palette, hide-spinner toggle, 
   assert.equal(onNodes.find(n => n.props?.['data-testid'] === 'agy-sidebar-beam-palette-sync')?.props?.['aria-pressed'], true);
   onNodes.find(n => n.props?.['data-testid'] === 'agy-sidebar-beam-palette-neon').props.onClick();
   composerSpeedSlider.props.onChange({ target: { value: '175' } });
+  composerThicknessSlider.props.onChange({ target: { value: '50' } });
   sbSpeedSlider.props.onChange({ target: { value: '75' } });
   assert.deepEqual(JSON.parse(JSON.stringify(changes)), [
     { sidebarRunningBeamStyle: 'pulse-inner' },
     { sidebarRunningBeamStyle: 'sweep' },
     { sidebarRunningBeamPalette: 'neon' },
     { composerWorkingBeamSpeed: 175 },
+    { composerWorkingBeamThickness: 50 },
     { sidebarRunningBeamSpeed: 75 }
   ]);
   const prevBtn = onNodes.find(n => n.props?.['data-testid'] === 'agy-sidebar-beam-preview-toggle');
@@ -2242,7 +2702,7 @@ test('Issue #202 Part 1: sidebarHideNativeSpinner hides RunningGroup .pt-run-spi
   assert.equal(childSidebarRow.getAttribute('data-agy-sb-running'), null);
 });
 
-test('PR #302 (hardened): monitor group right-click wires full real lHc contract, hover-card suppression, optimistic unread/rename, and delete confirmation', async () => {
+test('PR #302 (hardened): monitor group right-click wires full real lHc contract, hover-card suppression, optimistic unread/rename, delete confirm, and Export Markdown fallback', async () => {
   const { document } = createMiniDom();
   let menuOpenInDom = false;
   const origQuerySelector = document.querySelector.bind(document);
@@ -2311,7 +2771,7 @@ test('PR #302 (hardened): monitor group right-click wires full real lHc contract
   assert.equal(typeof mon.clearRetained, 'function');
   mon.dispose();
 
-  // 2. Verify native-ui wires full real lHc contract (isUnread, onMarkAsReadClick, onPinClick, onArchiveClick, onStopClick, onDeleteClick, onRenameClick)
+  // 2. Verify native-ui wires full real lHc contract (isUnread, onMarkAsReadClick, onPinClick, onArchiveClick, onStopClick, onDeleteClick, onRenameClick) & Export Markdown
   const uiSrc = readFileSync(new URL('../lib/native-ui.js', import.meta.url), 'utf8');
   const listeners = new Map();
   const renderedMenus = [];
@@ -2505,6 +2965,7 @@ test('PR #302 (hardened): monitor group right-click wires full real lHc contract
   assert.equal(capturedLhcArgs.opts.onArchiveClick, undefined);
 
   const allNodes = collectNodes(tree);
+  assert.ok(allNodes.some(n => n.props?.['data-testid'] === 'agy-export-markdown-menu-item'));
   const stopBtn = allNodes.find(n => n.props?.['data-testid'] === 'agy-conv-item-stop');
   assert.ok(stopBtn && !stopBtn.props.disabled);
   stopBtn.props.onClick({});
@@ -2659,6 +3120,286 @@ test('side question completion fades normally with both retention settings off',
   monitor.dispose();
 });
 
+test('Issue #416: RunningGroup places chevron after title and syncs native sidebar typography/padding via computed styles', () => {
+  const cssVars = new Map();
+  const titleSpan = {
+    tagName: 'SPAN',
+    className: 'truncate',
+    closest: () => null
+  };
+  const nativeRow = {
+    getAttribute: () => null,
+    querySelector: () => null,
+    querySelectorAll: sel => (sel === 'span.truncate' ? [titleSpan] : []),
+    contains: el => el === titleSpan
+  };
+  const navAnchor = { tagName: 'A' };
+  const sectionBtn = {
+    tagName: 'BUTTON',
+    textContent: '会话',
+    closest: () => null
+  };
+  const navRoot = {
+    querySelectorAll: sel => (sel === 'button[aria-expanded]' ? [sectionBtn] : [])
+  };
+  const styles = new Map([
+    [titleSpan, { fontSize: '13.5px', fontWeight: '400', lineHeight: '18px', color: 'rgb(161, 161, 170)' }],
+    [navAnchor, { paddingLeft: '10px' }],
+    [sectionBtn, { fontSize: '12px', fontWeight: '500', color: 'rgb(113, 113, 122)' }]
+  ]);
+  const doc = {
+    documentElement: {
+      setAttribute() {},
+      removeAttribute() {},
+      style: {
+        setProperty(k, v) { cssVars.set(k, v); },
+        removeProperty(k) { cssVars.delete(k); }
+      }
+    },
+    head: { append() {} },
+    body: { append() {} },
+    createElement: () => ({ dataset: {}, textContent: '', remove() {} }),
+    querySelector: sel => {
+      if (sel.includes('sidebar-navigation-items')) return navAnchor;
+      if (sel.includes('aria-label="Sidebar"')) return navRoot;
+      return null;
+    },
+    querySelectorAll: sel => (sel === '[data-testid="conversation-row-sidebar"]' ? [nativeRow] : [])
+  };
+  const context = vm.createContext({
+    React: {
+      createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat() }),
+      useState: init => [typeof init === 'function' ? init() : init, () => {}],
+      useSyncExternalStore: (_, get) => get()
+    },
+    console, setTimeout, clearTimeout,
+    window: { getComputedStyle: el => styles.get(el) || {} }
+  });
+  vm.runInContext(monitorSrc, context);
+  const monitor = context.__agySidebarMonitor({
+    document: doc,
+    window: context.window,
+    options: () => ({ enabled: true, sidebarRunningGroup: true, language: 'zh-CN' }),
+    adapter: {
+      runningConversations: () => [{ id: 'c-1', title: 'Alpha', status: 'running' }],
+      unreadConversations: () => []
+    },
+    currentId: () => 'other',
+    icon: (name, size, extra) => ({ type: 'icon', props: { name, size, ...(extra || {}) }, children: [] })
+  });
+  monitor.sync(true);
+  assert.equal(cssVars.get('--pt-run-title-size'), '13.5px');
+  assert.equal(cssVars.get('--pt-run-title-weight'), '400');
+  assert.equal(cssVars.get('--pt-run-title-lh'), '18px');
+  assert.equal(cssVars.get('--pt-run-title-color'), 'rgb(161, 161, 170)');
+  assert.equal(cssVars.get('--pt-run-pad-x'), '10px');
+  assert.equal(cssVars.get('--pt-run-head-size'), '12px');
+  assert.equal(cssVars.get('--pt-run-head-weight'), '500');
+  assert.equal(cssVars.get('--pt-run-head-color'), 'rgb(113, 113, 122)');
+
+  const tree = monitor.RunningGroup();
+  const toggle = collectNodes(tree).find(n => n.props?.['data-testid'] === 'agy-sidebar-running-toggle');
+  assert.ok(toggle);
+  const children = toggle.children.filter(Boolean);
+  assert.equal(children[0].props.className, 'truncate', 'group title must precede chevron like native sidebar sections');
+  assert.equal(children[1].props.className, 'pt-run-chev', 'chevron must sit immediately to the right of the group title');
+  assert.equal(children[2].props.className, 'pt-run-count');
+
+  monitor.dispose();
+  assert.equal(cssVars.size, 0, 'dispose must clean up all synced --pt-run-* CSS variables');
+});
+
+test('PR #440 sibling: NativeConversationMenuItems resolves flat __agyNativeBindings.convActions and closure-scoped convActions', async () => {
+  const uiSrc = readFileSync(new URL('../lib/native-ui.js', import.meta.url), 'utf8');
+  for (const mode of ['flat', 'closure']) {
+    const actionCalls = [];
+    const renderedMenus = [];
+    const docListeners = new Map();
+    const makeEl = tag => ({
+      tagName: String(tag || 'div').toUpperCase(),
+      dataset: {},
+      style: { setProperty() {}, removeProperty() {} },
+      isConnected: true,
+      children: [],
+      appendChild(c) { this.children.push(c); return c; },
+      append(...cs) { this.children.push(...cs); },
+      remove() { this.isConnected = false; },
+      setAttribute() {},
+      removeAttribute() {},
+      toggleAttribute() {},
+      contains: () => false,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      closest: () => null,
+      addEventListener() {},
+      removeEventListener() {}
+    });
+    const pDoc = {
+      readyState: 'complete',
+      head: makeEl('head'),
+      body: makeEl('body'),
+      documentElement: makeEl('html'),
+      createElement: tag => makeEl(tag),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener(type, fn) {
+        if (!docListeners.has(type)) docListeners.set(type, []);
+        docListeners.get(type).push(fn);
+      },
+      removeEventListener() {},
+      hasFocus: () => true
+    };
+    const winObj = {
+      innerWidth: 1280,
+      innerHeight: 800,
+      location: { pathname: '/' },
+      addEventListener() {},
+      removeEventListener() {},
+      getComputedStyle: () => ({})
+    };
+    const convActionsFn = id => ({
+      isPinned: false,
+      handlePin: () => actionCalls.push([mode, 'pin', id]),
+      handleUnpin: () => actionCalls.push([mode, 'unpin', id]),
+      handleMarkAsRead: () => actionCalls.push([mode, 'mark-read', id]),
+      handleMarkAsUnread: () => actionCalls.push([mode, 'mark-unread', id]),
+      handleArchive: () => actionCalls.push([mode, 'archive', id]),
+      handleRestore: () => actionCalls.push([mode, 'restore', id]),
+      handleStop: () => actionCalls.push([mode, 'stop', id]),
+      handleDelete: () => actionCalls.push([mode, 'delete', id]),
+      handleRename: title => actionCalls.push([mode, 'rename', id, title])
+    });
+    const uiCtx = vm.createContext({
+      document: pDoc,
+      window: winObj,
+      location: winObj.location,
+      navigator: { platform: 'Win32', userAgent: 'Antigravity/2.38.0', clipboard: { writeText: async () => {} } },
+      MutationObserver: class { observe() {} disconnect() {} },
+      AbortController,
+      setTimeout,
+      clearTimeout,
+      setInterval: () => 1,
+      clearInterval() {},
+      Date, Math, Map, Set, WeakMap, Array, Object, String, Number, Boolean, Promise, RegExp, JSON, Error,
+      __agyPlatform: 'win32',
+      __agyInitialSettings: { enabled: true, sidebarRunningGroup: true, language: 'zh-CN' },
+      __agyNativeBindings: mode === 'flat'
+        ? { names: { menu: 'lHc' }, convActions: convActionsFn }
+        : { names: { menu: 'lHc' } },
+      lHc: (_id, opts) => [
+        { id: 'pin', label: 'Pin', onClick: opts.onPinClick },
+        { id: 'delete', label: 'Delete', destructive: true, onClick: opts.onDeleteClick }
+      ],
+      React: {
+        createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat() }),
+        Fragment: 'fragment',
+        useState: init => [typeof init === 'function' ? init() : init, () => {}],
+        useEffect: () => {},
+        useLayoutEffect: fn => { try { fn(); } catch {} },
+        useRef: init => ({ current: init }),
+        useSyncExternalStore: (_, getSnap) => getSnap()
+      },
+      ReactDOM: {
+        createRoot: host => ({
+          render(tree) { renderedMenus.push({ host, tree }); },
+          unmount() {}
+        })
+      },
+      HC: props => ({ type: 'HC', props, children: props.children }),
+      IC: props => ({ type: 'IC', props, children: props.children }),
+      JC: props => ({ type: 'JC', props, children: props.children }),
+      KC: props => ({ type: 'KC', props, children: props.children }),
+      GC: props => ({ type: 'GC', props, children: props.children }),
+      dq: props => ({ type: 'dq', props, children: [] }),
+      __agySidebarMonitor: () => ({
+        sync() {},
+        RunningGroup: () => null,
+        dispose() {},
+        getRunningItems: () => [],
+        getGroupItems: () => [],
+        clearRetained: () => true,
+        hideHoverCard() {}
+      }),
+      __agyNativeAdapter: {
+        version: '2.20.0-beta.19',
+        active: true,
+        wrap: el => el,
+        installPage: () => true,
+        capabilities: () => ({}),
+        conversationSummary: id => ({ id, title: 'Live Task', status: 'running', archived: false, pinned: false }),
+        unreadConversations: () => [],
+        runningConversations: () => [{ id: 'conv-1', status: 'running' }],
+        setConversationPinned: async () => { actionCalls.push([mode, 'fallback-pin']); return { ok: true }; },
+        deleteConversation: async () => { actionCalls.push([mode, 'fallback-delete']); return { ok: true }; },
+        dispose() {}
+      },
+      __agyPowertoolsHost: raw => {
+        const req = JSON.parse(raw);
+        queueMicrotask(() => uiCtx.__agyPowertoolsReceive?.(req.id, { ok: true }));
+      }
+    });
+    if (mode === 'closure') {
+      uiCtx.__closureConvActions = convActionsFn;
+      vm.runInContext(`(function(convActions) {\n${uiSrc}\n})(globalThis.__closureConvActions);`, uiCtx);
+      delete uiCtx.__closureConvActions;
+    } else {
+      vm.runInContext(uiSrc, uiCtx);
+    }
+
+    const expand = node => {
+      if (!node || typeof node !== 'object') return node;
+      if (Array.isArray(node)) return node.map(expand);
+      if (typeof node.type === 'function') {
+        return expand(node.type({ ...(node.props || {}), children: node.children }));
+      }
+      return { ...node, children: (node.children || []).map(expand) };
+    };
+    const walkNodes = (node, list = []) => {
+      if (!node || typeof node !== 'object') return list;
+      if (Array.isArray(node)) { node.forEach(n => walkNodes(n, list)); return list; }
+      list.push(node);
+      if (node.children) walkNodes(node.children, list);
+      if (node.props?.children) walkNodes(node.props.children, list);
+      return list;
+    };
+
+    const rowEl = {
+      closest: sel => (sel && sel.includes('.pt-run-item') ? { getAttribute: () => 'conv-1' } : null)
+    };
+    for (const fn of docListeners.get('contextmenu') || []) {
+      fn({ target: rowEl, clientX: 80, clientY: 120, preventDefault() {}, stopPropagation() {} });
+    }
+    assert.ok(renderedMenus.length >= 1, `${mode}: context menu should render`);
+    const expanded = expand(renderedMenus[renderedMenus.length - 1].tree);
+    const nodes = walkNodes(expanded);
+    const pinItem = nodes.find(n => n.props?.['data-testid'] === 'agy-conv-item-pin');
+    const delItem = nodes.find(n => n.props?.['data-testid'] === 'agy-conv-item-delete');
+    assert.ok(pinItem, `${mode}: pin item must render`);
+    assert.ok(delItem, `${mode}: delete item must render`);
+
+    pinItem.props.onClick({ preventDefault() {}, stopPropagation() {} });
+    await new Promise(r => setTimeout(r, 10));
+    assert.deepEqual(actionCalls, [[mode, 'pin', 'conv-1']], `${mode}: pin must invoke native convActions.handlePin`);
+
+    const countBeforeDel = renderedMenus.length;
+    delItem.props.onClick({ preventDefault() {}, stopPropagation() {} });
+    await new Promise(r => setTimeout(r, 10));
+    assert.ok(renderedMenus.length > countBeforeDel, `${mode}: delete click must open confirm modal`);
+    const modalNodes = walkNodes(expand(renderedMenus[renderedMenus.length - 1].tree));
+    const confirmBtn = modalNodes.find(n => n.props?.['data-testid'] === 'agy-conv-delete-confirm');
+    assert.ok(confirmBtn, `${mode}: delete confirm button must render`);
+    confirmBtn.props.onClick({ preventDefault() {}, stopPropagation() {} });
+    await new Promise(r => setTimeout(r, 10));
+    assert.deepEqual(
+      actionCalls,
+      [[mode, 'pin', 'conv-1'], [mode, 'delete', 'conv-1']],
+      `${mode}: delete confirm must invoke native convActions.handleDelete`
+    );
+
+    uiCtx.__agyPowertools?.dispose();
+  }
+});
+
 test('Issue #442: keep-read retains viewed /btw sub-rows, preserves /btw on parent click, and supports single-row dismiss and clear-read', async () => {
   const { state, monitor, nodes } = createRetentionTestMonitor({ sidebarRunningGroupKeepRead: true });
   const parent = { id: 'p1', title: 'Parent Chat', projectId: 'proj', status: 'running', activeSubagents: 2 };
@@ -2727,5 +3468,287 @@ test('Issue #442: keep-read retains viewed /btw sub-rows, preserves /btw on pare
   assert.deepEqual(rowIds(), ['sq-4']);
   state.options.sidebarRunningGroupKeepRead = false;
   assert.equal(monitor.RunningGroup(), null, 'Disabling keepRead must release retained /btw sub-rows');
+  monitor.dispose();
+});
+
+test('RunningGroup locks active item FIFO order across updatedAtMs churn, preserves cross-tier order, and avoids directory rebuilds', () => {
+  const { document } = createMiniDom();
+  let collapsed = false, dirCalls = 0;
+  const context = vm.createContext({
+    document, setTimeout, clearTimeout,
+    React: {
+      createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+      useState: () => [collapsed, value => { collapsed = value; }]
+    }
+  });
+  vm.runInContext(monitorSrc, context);
+
+  const state = {
+    options: { enabled: true, language: 'en', sidebarRunningGroup: true, sidebarRunningGroupKeepUnread: false, sidebarRunningGroupKeepRead: false, sidebarRunningBeam: true },
+    active: 'c1',
+    running: [],
+    unread: []
+  };
+  const monitor = context.__agySidebarMonitor({
+    document,
+    adapter: {
+      runningConversations: () => state.running,
+      unreadConversations: () => state.unread,
+      conversationDirectory: () => { dirCalls++; return { byId: {} }; }
+    },
+    options: () => state.options,
+    currentId: () => state.active,
+    isWindowFocused: () => true
+  });
+  const rowIds = () => collectNodes(monitor.RunningGroup())
+    .filter(n => n.props?.['data-testid'] === 'agy-sidebar-running-item')
+    .map(n => n.props['data-conversation-id']);
+
+  state.running = [
+    { id: 'c1', title: 'C1', status: 'running', updatedAtMs: 100 },
+    { id: 'c2', title: 'C2', status: 'running', updatedAtMs: 300 },
+    { id: 'c3', title: 'C3', status: 'running', updatedAtMs: 200 }
+  ];
+  assert.deepEqual(rowIds(), ['c2', 'c3', 'c1']);
+
+  state.running = [
+    { id: 'c1', title: 'C1', status: 'running', updatedAtMs: 900 },
+    { id: 'c2', title: 'C2', status: 'running', updatedAtMs: 300 },
+    { id: 'c3', title: 'C3', status: 'running', updatedAtMs: 500 }
+  ];
+  monitor.sync(true);
+  assert.deepEqual(rowIds(), ['c2', 'c3', 'c1']);
+  assert.deepEqual([...monitor.getGroupItems()].map(i => i.id), ['c2', 'c3', 'c1']);
+  assert.equal(dirCalls, 0);
+
+  state.options.sidebarRunningGroupKeepUnread = true;
+  state.unread = [{ id: 'u1', title: 'U1', status: 'unread', updatedAtMs: 50 }];
+  state.running = [
+    { id: 'c1', title: 'C1', status: 'stopping', updatedAtMs: 950 },
+    { id: 'c2', title: 'C2', status: 'running', updatedAtMs: 300 },
+    { id: 'c3', title: 'C3', status: 'waiting', updatedAtMs: 500 },
+    { id: 'c4', title: 'C4', status: 'running', updatedAtMs: 9999 }
+  ];
+  assert.deepEqual(rowIds(), ['c3', 'u1', 'c1', 'c2', 'c4']);
+  state.unread = [];
+  state.running = [
+    { id: 'c1', title: 'C1', status: 'running', updatedAtMs: 950 },
+    { id: 'c2', title: 'C2', status: 'running', updatedAtMs: 300 },
+    { id: 'c3', title: 'C3', status: 'running', updatedAtMs: 500 },
+    { id: 'c4', title: 'C4', status: 'running', updatedAtMs: 9999 }
+  ];
+  assert.deepEqual(rowIds(), ['c2', 'c3', 'c1', 'c4']);
+
+  state.running = state.running.filter(i => i.id !== 'c2');
+  assert.deepEqual(rowIds(), ['c3', 'c1', 'c4']);
+  state.running = [...state.running, { id: 'c2', title: 'C2', status: 'running', updatedAtMs: 99999 }];
+  assert.deepEqual(rowIds(), ['c3', 'c1', 'c4', 'c2']);
+
+  state.unread = [{ id: 'u-ptr', title: 'Ptr', status: 'unread', updatedAtMs: 100 }];
+  state.running = [];
+  monitor.RunningGroup().props.onPointerEnter();
+  state.options.sidebarRunningGroup = false;
+  monitor.sync(true);
+  state.options.sidebarRunningGroup = true;
+  state.unread = [];
+  monitor.sync(true);
+  assert.equal(monitor.RunningGroup(), null);
+  monitor.dispose();
+});
+
+test('keep-read retains stale-route clicks, foreground finishes, pending summaries, lagging unread flashes, and excludes killed/archived', async () => {
+  const { document } = createMiniDom();
+  let collapsed = false;
+  const context = vm.createContext({
+    document, setTimeout, clearTimeout,
+    React: {
+      createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+      useState: () => [collapsed, value => { collapsed = value; }]
+    }
+  });
+  vm.runInContext(monitorSrc, context);
+
+  const state = {
+    options: { enabled: true, language: 'en', sidebarRunningGroup: true, sidebarRunningGroupKeepUnread: true, sidebarRunningGroupKeepRead: true, sidebarRunningBeam: true },
+    active: 'elsewhere',
+    focused: true,
+    running: [],
+    unread: [],
+    dirById: {},
+    summaries: {}
+  };
+  const monitor = context.__agySidebarMonitor({
+    document,
+    adapter: {
+      runningConversations: () => state.running,
+      unreadConversations: () => state.unread,
+      conversationDirectory: () => ({ byId: state.dirById }),
+      store: () => (state.summaries ? { getState: () => ({ trajectorySummaries: { summaries: state.summaries } }) } : null),
+      focusSideQuestion: () => true
+    },
+    options: () => state.options,
+    currentId: () => state.active,
+    isWindowFocused: () => state.focused,
+    navigateToConversation: () => {}
+  });
+  const nodes = id => collectNodes(monitor.RunningGroup()).filter(n => n.props?.['data-testid'] === id);
+
+  state.unread = [{ id: 'c-click', title: 'Click', status: 'unread', updatedAtMs: 200 }];
+  monitor.sync(true);
+  nodes('agy-sidebar-running-item')[0].props.onClick(monitorClick);
+  monitor.sync(true);
+  monitor.sync(true);
+  state.unread = [];
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().find(i => i.id === 'c-click')?.status, 'read');
+
+  state.unread = [{ id: 'c-click', title: 'Click', status: 'unread', updatedAtMs: 200 }];
+  monitor.sync(true);
+  state.unread = [];
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().find(i => i.id === 'c-click')?.status, 'read');
+  state.options.sidebarRunningGroupKeepUnread = false;
+  state.unread = [{ id: 'c-click', title: 'Click', status: 'unread', updatedAtMs: 200 }];
+  monitor.sync(true);
+  state.unread = [];
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().find(i => i.id === 'c-click')?.status, 'read');
+  state.options.sidebarRunningGroupKeepUnread = true;
+  monitor.clearRetained('c-click');
+
+  state.active = 'c-fg';
+  state.summaries['c-fg'] = { status: 2 };
+  state.running = [{ id: 'c-fg', title: 'FG', status: 'running', updatedAtMs: 300 }];
+  monitor.sync(true);
+  state.running = [];
+  state.summaries['c-fg'] = { status: 1 };
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().find(i => i.id === 'c-fg')?.status, 'read');
+
+  state.active = 'c-pf';
+  state.summaries['c-pf'] = { status: 2 };
+  state.running = [{ id: 'c-pf', title: 'PF', status: 'running', updatedAtMs: 310 }];
+  monitor.sync(true);
+  state.running = [];
+  delete state.summaries['c-pf'];
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().some(i => i.id === 'c-pf'), false);
+  state.summaries['c-pf'] = { status: 0, summary: 'PF' };
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().some(i => i.id === 'c-pf'), false);
+  state.summaries['c-pf'] = { status: 1, notFullyIdle: true, latestExecutorTerminationReason: 2 };
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().find(i => i.id === 'c-pf')?.status, 'read');
+
+  state.active = 'c-r4';
+  state.summaries['c-r4'] = { status: 2 };
+  state.running = [{ id: 'c-r4', title: 'R4', status: 'running', updatedAtMs: 315 }];
+  monitor.sync(true);
+  state.running = [];
+  state.summaries['c-r4'] = { status: 1, notFullyIdle: true, latestExecutorTerminationReason: 4 };
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().some(i => i.id === 'c-r4'), false);
+
+  state.active = 'c-lag';
+  state.summaries['c-lag'] = { status: 2 };
+  state.running = [{ id: 'c-lag', title: 'Lag', status: 'running', updatedAtMs: 320 }];
+  monitor.sync(true);
+  assert.equal(monitor.noteViewedFinished('c-lag'), true);
+  state.active = 'elsewhere';
+  state.running = [];
+  state.unread = [{ id: 'c-lag', title: 'Lag', status: 'unread', updatedAtMs: 321 }];
+  monitor.sync(true);
+  state.unread = [];
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().find(i => i.id === 'c-lag')?.status, 'read');
+
+  state.active = 'c-killed';
+  state.running = [{ id: 'c-killed', title: 'Killed', status: 'running', updatedAtMs: 330, sideQuestions: [{ id: 'kq-1', title: 'KQ', status: 'running' }] }];
+  monitor.sync(true);
+  state.running = [];
+  state.summaries['c-killed'] = { status: 1, killed: true };
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().some(i => i.id === 'c-killed'), false);
+
+  state.active = 'c-bg';
+  state.focused = false;
+  state.summaries['c-bg'] = { status: 2 };
+  state.running = [{ id: 'c-bg', title: 'BG', status: 'running', updatedAtMs: 340 }];
+  monitor.sync(true);
+  state.running = [];
+  state.summaries['c-bg'] = { status: 1 };
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().some(i => i.id === 'c-bg'), false);
+  monitor.dispose();
+});
+
+test('dismiss, clear-read, and clearRetained block stale resurrection while allowing explicit click or newer activity', async () => {
+  const { state, monitor, nodes } = createRetentionTestMonitor({ sidebarRunningGroupKeepRead: true });
+
+  state.active = 'elsewhere';
+  state.unread = [{ id: 'c-dis', title: 'Dis', status: 'unread', updatedAtMs: 400 }];
+  monitor.sync(true);
+  state.active = 'c-dis';
+  state.unread = [];
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().find(i => i.id === 'c-dis')?.status, 'read');
+  nodes('agy-sidebar-running-dismiss-read')[0].props.onClick(monitorClick);
+  assert.equal(monitor.noteViewedFinished('c-dis'), false);
+  state.active = 'elsewhere';
+  state.unread = [{ id: 'c-dis', title: 'Dis', status: 'unread', updatedAtMs: 400 }];
+  monitor.sync(true);
+  state.active = 'c-dis';
+  state.unread = [];
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().some(i => i.id === 'c-dis'), false);
+
+  state.active = 'elsewhere';
+  state.unread = [{ id: 'c-dis', title: 'Dis', status: 'unread', updatedAtMs: 400 }];
+  monitor.sync(true);
+  nodes('agy-sidebar-running-item')[0].props.onClick(monitorClick);
+  state.unread = [];
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().find(i => i.id === 'c-dis')?.status, 'read');
+
+  state.active = 'elsewhere';
+  state.running = [
+    { id: 'r1', title: 'R1', status: 'running', updatedAtMs: 10 },
+    { id: 'r2', title: 'R2', status: 'running', updatedAtMs: 20 }
+  ];
+  state.unread = [{ id: 'c-pend', title: 'Pend', status: 'unread', updatedAtMs: 500 }];
+  monitor.sync(true);
+  nodes('agy-sidebar-running-item').find(n => n.props['data-conversation-id'] === 'c-pend').props.onClick(monitorClick);
+  state.active = 'c-pend';
+  nodes('agy-sidebar-running-clear-read')[0].props.onClick(monitorClick);
+  state.unread = [];
+  state.running = [
+    { id: 'r1', title: 'R1', status: 'running', updatedAtMs: 9999 },
+    { id: 'r2', title: 'R2', status: 'running', updatedAtMs: 20 }
+  ];
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().some(i => i.id === 'c-pend'), false);
+  assert.deepEqual([...monitor.getGroupItems()].filter(i => i.status === 'running').map(i => i.id), ['r2', 'r1']);
+
+  state.active = 'elsewhere';
+  const hardRunning = [{ id: 'c-hard', title: 'Hard', status: 'running', stepCount: 5, updatedAtMs: 600, sideQuestions: [{ id: 'hq-1', title: 'HQ', status: 'running' }] }];
+  state.running = hardRunning;
+  monitor.sync(true);
+  monitor.clearRetained('c-hard');
+  monitor.sync(true); // stale same-ref running array must also invalidate sideQuestionSnapshot and not resurrect /btw
+  assert.equal(monitor.getGroupItems().find(i => i.id === 'c-hard')?.sideQuestions?.some(q => q.status === 'unread'), false);
+  state.running = [];
+  state.unread = [{ id: 'c-hard', title: 'Hard', status: 'unread', stepCount: 5, updatedAtMs: 650 }];
+  monitor.sync(true);
+  assert.equal(monitor.noteViewedFinished('c-hard'), false);
+  state.unread = [];
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().some(i => i.id === 'c-hard'), false);
+
+  state.running = [{ id: 'c-hard', title: 'Hard', status: 'running', stepCount: 6, updatedAtMs: 650 }];
+  monitor.sync(true);
+  assert.equal(monitor.noteViewedFinished('c-hard'), true);
+  state.running = [];
+  monitor.sync(true);
+  assert.equal(monitor.getGroupItems().find(i => i.id === 'c-hard')?.status, 'read');
   monitor.dispose();
 });

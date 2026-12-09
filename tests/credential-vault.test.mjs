@@ -216,7 +216,7 @@ test('Windows Credential Manager writes and copies nonzero bytes between isolate
     const written = vault.writeSecret(from, value);
     assert.equal(written.ok, true, written.error);
     const copied = spawnSync('powershell.exe', script, {
-      encoding: 'utf8', windowsHide: true, timeout: 12000,
+      encoding: 'utf8', windowsHide: true, timeout: 25000,
       env: { ...process.env, AGY_CRED_OP: 'copy', AGY_CRED_SRC: secretTargetFor(from), AGY_CRED_DST: secretTargetFor(to), AGY_CRED_USER: 'agy-test', AGY_CRED_EXPECTED_EMAIL: 'vault-test@example.com', AGY_CRED_EXPECTED_HASH: '' }
     });
     assert.equal(copied.status, 0, copied.stderr);

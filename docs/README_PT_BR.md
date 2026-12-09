@@ -8,7 +8,7 @@
     <a href="https://github.com/WhiteBr1ck/agy-powertools/releases"><img src="https://img.shields.io/github/v/release/WhiteBr1ck/agy-powertools?label=Release&color=2563eb" height="20" alt="Release" /></a>
     <a href="https://github.com/WhiteBr1ck/agy-powertools/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhiteBr1ck/agy-powertools/ci.yml?label=CI" height="20" alt="CI" /></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/WhiteBr1ck/agy-powertools?label=License&color=16a34a" height="20" alt="MIT License" /></a>
-    <img src="https://img.shields.io/badge/Antigravity-2.33--2.38%2B-0f172a" height="20" alt="Antigravity 2.33-2.38+" />
+    <img src="https://img.shields.io/badge/Antigravity-2.33--2.39%2B-0f172a" height="20" alt="Antigravity 2.33-2.39+" />
     <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933" height="20" alt="Node.js >= 22.13" />
     <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WSL2-475569" height="20" alt="Platform" />
   </p>
@@ -128,7 +128,7 @@ O Powertools mantém dois canais de lançamento, **Estável** e **Beta**, compar
 
 | Item | Estável | Beta |
 | --- | --- | --- |
-| Linha de versão | `v2.19.x` | `v2.20.0-beta.x` |
+| Linha de versão | `v2.20.x` | `v2.21.0-beta.x` |
 | Canal padrão | Ativo em novas instalações | Ativação manual nas Configurações |
 | Ritmo de lançamentos | Mais constante, focado em correções validadas e compatibilidade do cliente | Mais frequente, introduzindo recursos novos durante sua estabilização |
 | Recomendado para | Trabalho diário onde previsibilidade importa | Testar próximos recursos e compartilhar feedback |
@@ -139,9 +139,9 @@ O Powertools mantém dois canais de lançamento, **Estável** e **Beta**, compar
 2. Altere **Canal de atualização** para **Beta** ou **Estável** e clique em **Verificar se há atualizações** para instalar.
 3. Voltar do Beta para o Estável **não força um downgrade**. O plugin permanece na compilação atual até que uma versão Estável mais recente seja publicada. A troca de canal preserva configurações, contas salvas e histórico local de uso.
 
-### Recursos atualmente exclusivos do v2.20 Beta
+### Novidades no v2.20.0 Estável
 
-Os recursos abaixo estão disponíveis atualmente em `v2.20.0-beta.x` e seguirão para o canal Estável após validação:
+Os recursos abaixo de `v2.20.0-beta.x` agora fazem parte do `v2.20.0` Estável (novos recursos experimentais chegarão primeiro em `v2.21.0-beta.x`):
 
 - **Espaço de trabalho e visualizações offline**: Barra de status Git e seletor de branches no editor (abrir pasta do espaço de trabalho, pesquisar e alternar branches locais, inspecionar worktrees ativos, desativado por padrão); visualização offline do Office para `.xlsx`, `.csv`, `.tsv` e `.docx` (desativado por padrão); visualização local de HTML no navegador integrado (desativado por padrão).
 - **Assistentes de IA e subagentes externos**: Backend local **Claude Code CLI** para subagentes externos; seletor unificado em várias colunas de provedor, modelo e esforço de raciocínio; aprimorador de prompt no editor (`Alt+Shift+E` por padrão com gravação de atalho personalizado e restauração em um clique, desativado por padrão); idioma de destino separado para tradução e prompt personalizado para tradução de títulos da barra lateral.
@@ -309,6 +309,8 @@ As extensões abaixo são mantidas e publicadas de forma independente por autore
 
 - **[agy-supplier-models](https://github.com/holoiallo/agy-supplier-models)** (por [`@holoiallo`](https://github.com/holoiallo), [Releases](https://github.com/holoiallo/agy-supplier-models/releases)): Reaproveita as configurações de provedores personalizados do Powertools para expor modelos de terceiros no seletor nativo de modelos para o chat principal e chamadas de ferramentas.
 - **[agy-colab-panel](https://github.com/cyscjl/agy-colab-panel)** (por [`@cyscjl`](https://github.com/cyscjl), [Releases](https://github.com/cyscjl/agy-colab-panel/releases)): Exibe o saldo de CU do Google Colab e o uso de RAM/GPU dentro do Antigravity com suporte a keep-alive e fila automática.
+- **[agy-powertools-mods-windows-tray](https://github.com/Arcueid77/agy-powertools-mods-windows-tray)** (por [`@Arcueid77`](https://github.com/Arcueid77), [Releases](https://github.com/Arcueid77/agy-powertools-mods-windows-tray/releases)): Utilitário opcional de bandeja do sistema para Windows x64 que oculta janelas minimizadas do Antigravity e as restaura sob demanda.
+- **[agy-powertools-mods-agent-commander](https://github.com/buguoshixc/agent-commander)** (por [`@buguoshixc`](https://github.com/buguoshixc), [Releases](https://github.com/buguoshixc/agent-commander/releases)): Conecta agentes de código ACP/CLI locais (DSH, Qoder Desktop/CLI, OpenCode, Gemini CLI) aos subagentes do Powertools e ao MCP oficial.
 
 **Criar uma extensão complementar**: Consulte o [Guia de criação de plugins complementares](COMPANION_PLUGINS.md). Novas extensões devem seguir a convenção de diretório e identificador `agy-powertools-mods-<slug>`, ser instaladas lado a lado em `~/.gemini/config/plugins/` sem modificar arquivos do Powertools, marcar raízes DOM injetadas com `data-agy-ext-root` e ler variáveis CSS de tema compartilhadas e metadados de provedores em modo somente leitura. Abra um pull request adicionando sua entrada em `plugins/registry.json` para aparecer no diretório das Configurações.
 
@@ -316,69 +318,52 @@ As extensões abaixo são mantidas e publicadas de forma independente por autore
 
 ## Registro de alterações
 
-### v2.19.21
+### v2.20.0
 
-**Correções e estabilidade**
-- **macos** Corrigidas falhas de troca de conta e reinício no macOS 15.2 arm64 usando `ps -axww` BSD portável e relançamento com double-fork (#432)
-- **ui** Corrigido React Error #310 por chamar `useId` após retorno antecipado em `GeminiSparkleIcon` (#436), banners flutuantes liberados da área de arraste em `/onboarding` (#441) e âncora lateral endurecida para conviver com `antigravity-pulse` (#434)
-- **conversations** Corrigidos argumentos posicionais de RPC em `updateConversationAnnotations` e exclusão de conversas (#440), além de evitar retraduções repetidas em resumos provisórios (#438 / PR #439)
-- **sidebar** Sublinhas `/btw` integradas à retenção de lidos, descarte individual e ação «Limpar lidos» (#442)
-- **updates** Adicionado fallback sem token para `releases.atom` quando a checagem Beta atinge limite `403 / 429` da API do GitHub (#430)
-- **subagents** Preservadas quebras CRLF / LF no `edit_file` de API direta no Windows (#435)
-
-### v2.19.20
-
-**Correções e estabilidade**
-- **windows** Reforçado o atualizador no Windows para fechar imediatamente a janela `cmd.exe`, resistir ao `taskkill /T` do Antigravity 2.38+ via supervisão double-fork, validar Node >= 22.13 e seguir para candidatos alternativos em caso de falha (PR #418)
-- **subagents** Corrigido o loop de autodespejo de cache de assinaturas e a sobrecarga de cache em conversas Swarm longas (>400 subagentes) (PR #411)
-- **accounts** Isolamento automático de slots com credenciais trocadas após alternância adiada, bloqueio de conflitos entre e-mail e JWT e clareza no botão **Usar conta atual** (#405)
-- **progress** Limpeza de estados `running` obsoletos após reinício e marcação em disco de turnos `notify_user` bloqueantes como concluídos (#389)
-- **i18n** Permitiu que `custom-i18n.json` sobrescreva entradas chinesas integradas e refinou termos Git (`Local Checkout`, `Worktree`, `Diff`) (#409)
-- **overview** Movidos os hooks `useState` de `ProjectUsage` antes do retorno antecipado para evitar erros de ordem de React Hooks (PR #419)
-
-### v2.19.19
+**Novidades**
+- **stable** Consolida `v2.20.0-beta.1` a `beta.23` no canal Estável: compatibilidade e cotas do Antigravity 2.39.0, backend local Claude Code CLI com despertar automático nativo (#437), detecção externa de ACP com atribuição por conta, barra de branches Git, prévias offline de Office e HTML local, gerenciador CSS multi-tema, sincronização WebDAV, aprimorador de prompts, linha de ritmo semanal de 7 dias, comparação de variantes de roteamento, ocultação de privacidade (PR #433) e catálogo de extensões com Agent Commander ACP Bridge (PR #466)
+- **i18n** Alternador independente para localizar a interface nativa do Antigravity e mantê-la em inglês quando desejado (#470, PR #471)
+- **ui** Ajuste de espessura do feixe luminoso na borda do editor durante a execução (PR #445)
+- **subagents** Resultados de subagentes externos agora incluem o uso de contexto em tempo real (PR #426)
 
 **Correções**
-- **proxy** Corrigida a falha do proxy independente sem TUN no Windows após atualizar para o Antigravity v2.38 (#399)
-- **ssh** Corrigido o tráfego SSH elevado contínuo durante streaming em conversas longas e a janela incompleta de consulta de cotas remotas (#398, PR #407)
-
-### v2.19.18
-
-**Localização e clareza dos menus**
-- Traduzidos nos 13 idiomas de interface os itens nativos do submenu de ramificação do Antigravity v2.38 (`Fork in Current Folder`, `Fork in New Git Worktree` e dicas).
-- Identificadas as ações próprias de ramificação do Powertools no menu de contexto da barra lateral e no rodapé das respostas como **Ramificar conversa (Powertools)** e **Ramificar em um novo chat (Powertools)** para distingui-las das opções nativas, e atualizada a descrição nas Configurações para mencionar compatibilidade com sessões de subagentes e numeração automática de títulos.
-
-**Documentação e notas de versão no aplicativo**
-- Adicionado suporte às notas de versão localizadas em tailandês (`docs/README_TH.md`) em **Configurações -> Sobre**, atualizadas as capturas de tela reais nos guias de todos os 13 idiomas e adicionadas orientações de Estável vs Beta junto ao link para o Guia de criação de plugins complementares.
-
-### v2.19.17
-
-**Confiabilidade e correções**
-- Alterada a forma como o atualizador interno do Windows inicia seu processo auxiliar em segundo plano para reduzir falsos positivos de antivírus (#382, #396).
-- Corrigidos erros de desinstalação no Windows quando um terminal ou processo mantém a pasta do plugin aberta: o desinstalador agora sai da pasta primeiro, remove registros antes de excluir arquivos e lista claramente quaisquer itens bloqueados.
-- Corrigida a falha silenciosa de **Abrir com >** no Windows ao iniciar o VS Code ou outros editores baseados em Electron (#394).
-- Substituída a sondagem periódica na tradução automática de títulos da barra lateral por gatilhos de eventos de arquivo e sessão para corrigir alto uso de CPU ocioso (#388); adicionadas transferências em blocos e salto de dados inalterados para manter o painel de uso responsivo em históricos muito grandes (#387, PR #386).
-- Restauradas as dicas ao passar o ponteiro na trilha nativa de estrutura da conversa quando layouts estreitos ou a Visão geral aberta ocultam os cartões integrados (#390).
-
-**Recursos e melhorias**
-- Adicionadas contagens regressivas compactas de redefinição abaixo de cada barra no alternador rápido de contas da barra lateral e alinhados os horários offline à linha de e-mail (#393); adicionados o alternador **Ocultar cota de Claude / GPT** e um botão rápido para que a exibição de múltiplas contas mostre as cotas Gemini de 5 horas e semanal lado a lado.
+- **perf** Reduz a sobrecarga de tradução durante respostas em streaming e pausa a observação em segundo plano quando a interface nativa está em inglês (#452)
+- **update** Corrige falhas de atualização no Windows em caminhos de usuário não ASCII (#454, PR #456) e tenta novamente em bloqueios temporários de backup (#461)
+- **subagents** Recuperação automática quando modelos de raciocínio atingem o limite de tamanho na compactação de contexto (#472, PR #473)
+- **sidebar** Preserva a ordem do grupo em execução e corrige itens perdidos ao manter lidos (PR #450)
+- **ui** Alinha o selo `[Tab]` e o botão de atualizar (PR #451), uniformiza a fonte de Modelo real e melhora a correspondência de Markdown na previsão de intenção (#458)
+- **sidecar** Adiciona carimbos de data/hora aos registros de status (#453), evita alterar atalhos quando desativado e inclui aviso da FAQ na troca automática de conta (#444)
+- **ssh** Aumenta o intervalo após falha de autenticação SSH para 5 minutos com orientação mais clara para chaves sem senha (#463)
 
 <details>
-<summary>Lançamentos Estáveis anteriores (v2.19.0 - v2.19.16)</summary>
+<summary>Histórico Beta do v2.20.0 (v2.20.0-beta.1 - v2.20.0-beta.23)</summary>
 
-- **v2.19.16**: Relatórios de etapa, busca paralela e limite de contexto desativados por padrão em novas instalações; adicionados exportar para Markdown (#282, PR #363) e copiar caminho (#361), traduções em 13 idiomas v2.37/v2.38 e correções de atualização (#336, PR #343, #367, #373).
-- **v2.19.15**: Adaptação às mudanças de layout da barra lateral do Antigravity v2.38.0 (#338, #341, #360), botão de recuperação do Sidecar (#351), correções ao adicionar contas no Windows (#369), registros truncados de ferramentas (#325), sobreposição da previsão de intenção (#366) e bloqueios de edição no local enquanto ocupado (#326); saudações iniciais localizadas nos 13 idiomas (PR #333) e correções de compatibilidade de temas e GitLens (PR #328, #330, #339).
-- **v2.19.12 - v2.19.14**: Melhorado o isolamento do processo de atualização a quente no Windows com reversão automática (#319); sondagens de credenciais no Windows movidas para fora da thread principal (#318) e reduzido o tráfego ocioso de sincronização SSH (#324); reforçados a verificação da conta ativa, o adiamento da troca no macOS e os avisos de divergência (PR #296, #300); adicionados detecção somente leitura de travamento de stream e avisos de 90 segundos de silêncio (#297); corrigido o recorte de popovers no Linux X11 (PR #236); adicionados selos opcionais de cota do Codex na Visão geral (#316) e menus de contexto nativos no grupo de monitoramento da barra lateral (PR #302).
-- **v2.19.9 - v2.19.11**: Preservada a estrutura nativa da conversa em janelas estreitas (#280); adicionadas camadas de velocidade do Codex para subagentes externos (PR #295); expandidos os popovers de contexto e velocidade do editor (#264) e adicionados filtragem cruzada e links de detalhamento na Visão geral (#275); melhorados o roteamento de proxy e as verificações de ativos de atualização (#283, #291).
-- **v2.19.6 - v2.19.8**: Adicionada conversão de colagem de texto grande da área de transferência de 1-32 MiB (PR #265); adicionado filtro de grupo de cota para troca automática (#250); adicionadas a coluna TTFT médio na Visão geral (PR #234) e a opção de pool compartilhado de cota (#237); melhorados o desempenho em históricos grandes e o acompanhamento em segundo plano de `/btw`.
-- **v2.19.3 - v2.19.5**: Adicionado tailandês como 13º idioma de interface e expandida a exibição com câmbio atualizado para 16 moedas globais (PR #232); restringida a sondagem de cota em segundo plano (#231); corrigidas instalações no modo PowerShell ConstrainedLanguage e verificação de atualizações no Windows (#210, PR #213); melhorados inicializações assíncronas de subagentes e rastreamento de modelos sem preço (#182, #183).
-- **v2.19.0 - v2.19.2**: Adicionados troca de canal Estável/Beta, editor de CSS personalizado (#184), tradução automática de títulos (PR #175), distribuição de uso por projeto, suporte a múltiplas contas em Linux SSH (#170), grupo de monitoramento de execução na barra lateral e atalhos de inicialização direta no Windows (#168).
+- **v2.20.0-beta.22 - beta.23**: Compatibilidade e cotas do Antigravity 2.39.0, tela inicial em 13 idiomas (#443), opção de ocultar o botão de voz (#447) e tradução de novos chats fixados (#420, #449).
+- **v2.20.0-beta.20 - beta.21**: Despertar nativo de subagentes (#437), bloqueio de modelo (#422), detecção unificada de ACP externo, privacidade de contas (PR #433), fallback de atualizações (#430) e melhorias de desempenho, explorador e reinício no macOS (#427, #432, #442).
+- **v2.20.0-beta.16 - beta.19**: Limite de contexto por sessão (#417), protocolo de adaptadores (#406), uso do Orca ACP (PR #413), comparativo de variantes (#392, PR #402), atualização inline de sugestões (PR #404) e melhorias no atualizador Windows, proxy, barra lateral e SSH (#398, #399, #416, PR #418).
+- **v2.20.0-beta.15**: Lançador batch estático nas atualizações do Windows para reduzir falsos positivos de antivírus (#382, #396); correções de desinstalação com pasta bloqueada e **Abrir com** (#394); menos CPU ociosa na tradução de títulos (#388), transferências em blocos (#387), tooltips de contorno restauradas (#390), contagens regressivas rápidas, ocultação da cota Claude / GPT (#393) e rastreamento de variantes de roteamento em 13 idiomas (PR #391).
+- **v2.20.0-beta.14**: Relatórios de etapa, busca paralela e limite de contexto desativados por padrão em novas instalações; adicionados Claude Code CLI local (PR #372), barra Git (PR #380), T3 Code ACP (PR #335), snapshots offline de cota (#375), diretório de complementos e exportação em Markdown (#336, PR #343, #367, #373).
+- **v2.20.0-beta.13**: Adicionados Fase 1 da sincronização WebDAV para configurações não sigilosas, temas, dicionários e notas de conta (PR #331), seletor unificado em várias colunas de modelo e raciocínio, acompanhamento opcional de pré-verificação de segurança (#332), prompts personalizados de tradução de títulos (PR #329) e saudações iniciais nos 13 idiomas (PR #333); adaptação ao layout da barra lateral do Antigravity v2.38.0 e botão de recuperação do Sidecar (#338, #341, #351, #360).
+- **v2.20.0-beta.12**: Melhorado o isolamento do processo de atualização a quente no Windows com reversão automática em interrupções (#319); sondagens de credenciais no Windows movidas para fora da thread principal (#318); reduzido o tráfego ocioso de sincronização SSH (#324); adicionados selos opcionais de cota local do Codex na Visão geral (#316); atualizado o monitoramento da barra lateral com tamanho nativo, opção de manter lidos e sublinhas `/btw` (#315, #317, #321); adicionada a predefinição de tema CSS `pixel-mascots` (#322).
+- **v2.20.0-beta.11**: Reforçada a verificação da conta ativa e adiada a troca no macOS até o encerramento (PR #300); grupo de monitoramento da barra lateral conectado aos menus de contexto nativos (PR #302); adicionadas flags de imagem e modo efêmero para subagentes Codex (#307); melhoradas a previsão em conversas longas (#306) e a tradução de títulos (#304).
+- **v2.20.0-beta.10**: Corrigidas divergências de estilo no modo escuro dos temas CSS integrados (#298); alinhadas as visualizações de múltiplas contas com o e-mail ativo de login com avisos de divergência (PR #296); adicionadas detecção somente leitura de travamento de stream e avisos de 90 segundos de silêncio (#297); corrigido recorte de popovers sem moldura no Linux X11 (PR #236).
+- **v2.20.0-beta.9**: Adicionados marcadores locais de referência de ritmo de 7 dias para cota semanal (#285); adicionada exportação de sessão em Markdown em um clique (#282); adicionados atalhos personalizáveis para aprimoramento de prompt (#292); adicionadas camadas de velocidade do Codex (PR #295); preservada a estrutura nativa da conversa em janelas estreitas (#280).
+- **v2.20.0-beta.8**: Expandidos os popovers de contexto e velocidade do editor com subcategorias recolhíveis, percentis de TTFT e resumos de tentativas (#264); adicionados filtragem cruzada na Visão geral, links de detalhamento e cartões de distribuição lado a lado (#275).
+- **v2.20.0-beta.7**: Separada a tradução de resumos de atividade em uma opção própria (#271); reforçados o cache de tradução e a visualização do original ao passar o ponteiro (#266 - #270); melhorados o pool de proxy, o tratamento de colagem grande da área de transferência (1-32 MiB, PR #265), gravações de cache de análise e acompanhamento em segundo plano de `/btw`.
+- **v2.20.0-beta.6**: Corrigida a detecção falsa de SSH remoto em janelas locais na Visualização do Office, Visualização de HTML e aprimoramento de prompt (PR #251); adicionado filtro de grupo de cota para troca automática (#250); adicionada trilha de perímetro completo ao halo de cota do editor (#254).
+- **v2.20.0-beta.5**: Melhorado o desempenho da visualização do Office em planilhas e documentos grandes (#245); adicionados análise incremental de logs, percentis de TTFT e opção de pool compartilhado de cota na sincronização entre dispositivos (#234, #237, PR #239).
+- **v2.20.0-beta.4**: Atualizada a seleção de modelos de subagentes para um seletor de raciocínio em 3 colunas (#228); adicionados visualização local de HTML no navegador integrado (#233), minigráficos de acertos de cache (PR #230), idioma de destino separado para tradução (PR #221) e limites de FPS de animação no macOS (PR #226).
+- **v2.20.0-beta.3**: Arquivos locais colados acima de 20 MB convertidos em menções nativas (PR #211); adicionados expansão automática de blocos de pensamento, recolhimento automático de cartões de ferramentas MCP (#218) e prefixos de data de criação na barra lateral (PR #216).
+- **v2.20.0-beta.2**: Rotuladas origens de uso `App` vs `CLI` (#208); adicionado fallback manual de código OAuth no login de conta (#195); adicionados aprimorador de prompt no editor (PR #196) e visualização offline do Office (PR #164).
+- **v2.20.0-beta.1**: Introduzido o gerenciador de vários temas CSS personalizados com as predefinições Default, Warm paper e Morandi mineral, arquivos por tema e redefinição de predefinição.
 
 </details>
 
 <details>
-<summary>Lançamentos históricos (v2.10.0 - v2.18.0)</summary>
+<summary>Lançamentos Estáveis anteriores (v2.10.0 - v2.19.5)</summary>
 
+- **v2.19.3 - v2.19.5**: Adicionado tailandês como 13º idioma de interface e expandida a exibição com câmbio atualizado para 16 moedas globais (PR #232); restringida a sondagem de cota em segundo plano (#231); corrigidas instalações no modo PowerShell ConstrainedLanguage e verificação de atualizações no Windows (#210, PR #213); melhorados inicializações assíncronas de subagentes e rastreamento de modelos sem preço (#182, #183).
+- **v2.19.0 - v2.19.2**: Adicionados troca de canal Estável/Beta, editor de CSS personalizado (#184), tradução automática de títulos (PR #175), distribuição de uso por projeto, suporte a múltiplas contas em Linux SSH (#170), grupo de monitoramento de execução na barra lateral e atalhos de inicialização direta no Windows (#168).
 - **v2.18.0**: Lançados subagentes externos (Powertools) delegando tarefas locais de repositório via MCP ao OpenAI Codex local ou provedores personalizados com painel acoplado e espaço de trabalho completo.
 - **v2.17.0 - v2.17.3**: Adicionados tradução de pensamento, previsão de intenção no editor, provedores personalizados em 4 protocolos, sincronização de uso entre dispositivos, detecção automática de proxy local, anexo `.txt` para textos colados longos, indicador de cota em anel duplo, esfera de progresso 3D e contabilização de compactações.
 - **v2.15.0 - v2.16.14**: Configurações reorganizadas em abas pesquisáveis; mesclado o uso da CLI `agy`; adicionados feixes de luz na borda do editor e da barra lateral, resumo rápido na barra de título, pesquisa de texto completo no seletor nativo, **Abrir com >** dinâmico e 9 idiomas de interface adicionais.

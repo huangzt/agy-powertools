@@ -15,5 +15,20 @@
         "timeout": 5
       }
     ]
+  },
+  "agy-powertools/external-wakeup": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "mcp_tool|.*external_worker_run.*|.*external_wait_workers.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./scripts/external-worker-hook.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
   }
 }

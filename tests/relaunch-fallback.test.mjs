@@ -245,7 +245,7 @@ test('Paused sidecar card can re-enable Powertools and reveal restart without a 
   });
   t.after(close);
   const headers = { 'x-sidecar-token': 'test-tok', 'Content-Type': 'application/json' };
-  const fetchSidecar = (path, options) => fetch(`http://127.0.0.1:${port}${path}`, options);
+  const fetchSidecar = (path, options) => fetch(close.origin + path, options);
   for (const patch of [{}, { enabled: 'true' }, { enabled: true, unknown: false }]) {
     const res = await fetchSidecar('/api/settings', { method: 'POST', headers, body: JSON.stringify(patch) });
     assert.equal(res.status, 400);
@@ -1426,12 +1426,11 @@ test('Issues #141, #145 & PR #143: native-host exposes proxy autoRelaunchState a
     assert.equal(translateBatchCalls.at(-1).items[0].length, 1000);
     assert.equal(translateBatchCalls.at(-1).maxConcurrency, 4);
 
-    // 6. Strict host gate rejects when betaThinkingTrigger === 'manual'
+    // 6. Issue #271: beta.translateBatch stays allowed when betaThinkingTrigger === 'manual' (and even when betaThinkingTranslate === false)
     await callRpc(9, { method: 'settings.set', settings: { betaThinkingTrigger: 'manual' } });
-    const manualDenied = await callRpc(10, { method: 'beta.translateBatch', items: ['blocked'] });
-    assert.equal(manualDenied.ok, false);
-    assert.equal(manualDenied.code, 'disabled');
-    assert.deepEqual(manualDenied.items, []);
+    const manualAllowed = await callRpc(10, { method: 'beta.translateBatch', items: ['allowed-in-manual'] });
+    assert.equal(manualAllowed.ok, true);
+    assert.equal(manualAllowed.items.length, 1);
 
     // 7. Disabling betaActivityTranslate aborts in-flight activity batch without aborting unrelated thinking request
     await callRpc(11, { method: 'settings.set', settings: { betaThinkingTrigger: 'auto', betaActivityTranslate: true } });
@@ -1449,6 +1448,10 @@ test('Issues #141, #145 & PR #143: native-host exposes proxy autoRelaunchState a
     const thinkDone = await thinkingPromise;
     assert.equal(thinkDone.ok, true);
     assert.equal(thinkDone.text, 'DONE');
+    const disabledDenied = await callRpc(15, { method: 'beta.translateBatch', items: ['blocked'] });
+    assert.equal(disabledDenied.ok, false);
+    assert.equal(disabledDenied.code, 'disabled');
+    assert.deepEqual(disabledDenied.items, []);
   } finally {
     await stop?.();
     globalThis.fetch = fetchBefore;

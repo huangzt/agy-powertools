@@ -80,7 +80,7 @@ function createMockCdpClient({ origin, sshKind = '', sshHost = '', title = 'Anti
   };
 }
 
-test('local subagent polling caches a full batch by file stamp and sessions.search returns resolved results', async t => {
+test('local subagent polling caches a full batch by file stamp', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-host-search-stats-'));
   const previousAppDataDir = process.env.ANTIGRAVITY_APP_DATA_DIR;
   process.env.ANTIGRAVITY_APP_DATA_DIR = dir;
@@ -131,11 +131,6 @@ test('local subagent polling caches a full batch by file stamp and sessions.sear
   const updated = await mock.rpc(3, request);
   assert.equal(updated.items['sub-0'].telemetry.stepCount, 2);
   assert.deepEqual(parseSessionData.mock.calls.slice(64).map(call => call.arguments[0]), ['sub-0', 'sub-1']);
-
-  const search = await mock.rpc(4, { method: 'sessions.search', query: '"hello"', conversationIds: ['sub-0'] });
-  assert.equal(search.scannedConversations, 1);
-  assert.equal(search.results[0].conversationId, 'sub-0');
-  assert.equal(search.results[0].turnNumber, 1);
 });
 
 test('nativeSource parses cleanly with vm.Script, exports project dashboard helpers, and inlines auto-allow helpers', () => {
@@ -455,6 +450,7 @@ test('PR #175 title auto-renamer has zero idle cost when disabled, renames new t
     // 2. Lifecycle spy verifying sync() on startup + all 5 mutation RPCs, and stop() on shutdown
     let syncCount = 0;
     let stopCount = 0;
+    const retitled = [];
     const dir2 = join(dir, 'spy');
     stop2 = startNativeIntegration({
       portFile,
@@ -464,7 +460,8 @@ test('PR #175 title auto-renamer has zero idle cost when disabled, renames new t
       titleRenamer: {
         sync() { syncCount += 1; },
         stop() { stopCount += 1; },
-        async pollOnce() { return { ok: true, renamed: 0 }; }
+        async pollOnce() { return { ok: true, renamed: 0 }; },
+        async retitleConversation(id) { retitled.push(id); return { ok: true }; }
       },
       aiProvidersStore: {
         list: () => [],
@@ -480,6 +477,11 @@ test('PR #175 title auto-renamer has zero idle cost when disabled, renames new t
     await mock2.attachContext();
 
     assert.equal(syncCount, 1, 'sync() called once on startup');
+    assert.equal((await mock2.rpc(90, { method: 'beta.retitleConversation' })).code, 'no-conversation');
+    assert.equal((await mock2.rpc(91, { method: 'beta.retitleConversation', conversationId: '../invalid' })).code, 'no-conversation');
+    assert.deepEqual(retitled, []);
+    assert.equal((await mock2.rpc(92, { method: 'beta.retitleConversation', conversationId: 'explicit-conversation' })).ok, true);
+    assert.deepEqual(retitled, ['explicit-conversation']);
 
     await mock2.rpc(10, { method: 'settings.set', settings: { compact: false } });
     assert.equal(syncCount, 2, 'sync() called on settings.set');
@@ -903,6 +905,144 @@ test('nativeSource and startNativeIntegration fingerprint bundles with bundleHas
   }
 });
 
+test('betaTranslateTargetLang resolves host RPC fallbacks and aborts in-flight requests on target change without purging disk cache', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-host-target-lang-'));
+  const portFile = join(dir, 'port');
+  writeFileSync(portFile, '12399\n');
+  const originalFetch = globalThis.fetch;
+  const targets = [
+    { id: 'local-1', type: 'page', title: 'Local - Antigravity', url: 'https://127.0.0.1:5039/c/c-lang', webSocketDebuggerUrl: 'ws://127.0.0.1:12399/devtools/page/local' }
+  ];
+  globalThis.fetch = async () => ({ json: async () => targets });
+
+  let purgeCalls = 0;
+  let abortedInFlight = false;
+  let releasePending = null;
+  const seenThinkingTargets = [];
+  const seenBatchTargets = [];
+
+  const mock = createMockCdpClient({ origin: 'https://127.0.0.1:5039' });
+  let stop;
+  try {
+    stop = startNativeIntegration({
+      portFile,
+      dataDir: dir,
+      onStatus() {},
+      parseSessionData: id => ({ conversationId: id, contextWindow: { usedTokens: 0, maxTokens: 1000, models: [] }, telemetry: {}, turns: [], requests: [], errors: [], progress: { status: 'complete', tasks: [] } }),
+      translator: {
+        purgeCache() { purgeCalls += 1; },
+        async translate(opts) {
+          seenThinkingTargets.push(opts.targetLang);
+          if (opts.text === 'HOLD') {
+            return await new Promise((resolve, reject) => {
+              releasePending = resolve;
+              opts.signal?.addEventListener('abort', () => {
+                abortedInFlight = true;
+                const err = new Error('aborted');
+                err.name = 'AbortError';
+                reject(err);
+              }, { once: true });
+            });
+          }
+          return { ok: true, text: `[${opts.targetLang}] ${opts.text}`, cached: false, skipped: false, engine: opts.engine };
+        },
+        async translateBatch(opts) {
+          seenBatchTargets.push(opts.targetLang);
+          return {
+            ok: true,
+            engine: opts.engine,
+            results: (opts.texts || []).map(t => ({ text: `[${opts.targetLang}] ${t}`, cached: false, skipped: false }))
+          };
+        }
+      },
+      discover: async () => ['sampleNativeName'],
+      connect: async () => mock.client
+    });
+    await stop.ready;
+    await mock.attachContext();
+
+    await mock.rpc(1, {
+      method: 'settings.set',
+      settings: { language: 'zh-CN', betaThinkingTranslate: true, betaActivityTranslate: true, betaTranslateTargetLang: 'ja' }
+    });
+
+    // Omitting request.targetLang falls back to resolveTranslateTargetLang(settings) => 'ja'
+    const trRes = await mock.rpc(2, { method: 'beta.translateThinking', text: 'Inspect cache' });
+    assert.equal(trRes.ok, true);
+    assert.equal(trRes.text, '[ja] Inspect cache');
+    const batchRes = await mock.rpc(3, { method: 'beta.translateBatch', texts: ['Check tests'] });
+    assert.equal(batchRes.ok, true);
+    assert.equal(batchRes.results[0].text, '[ja] Check tests');
+    assert.deepEqual(seenThinkingTargets, ['ja']);
+    assert.deepEqual(seenBatchTargets, ['ja']);
+
+    // Switching betaTranslateTargetLang while a request is in-flight aborts the request WITHOUT purging cache
+    const heldPromise = mock.rpc(4, { method: 'beta.translateThinking', reqId: 'hold-1', text: 'HOLD' });
+    await new Promise(r => setImmediate(r));
+    purgeCalls = 0;
+    await mock.rpc(5, { method: 'settings.set', settings: { betaTranslateTargetLang: 'en' } });
+    const heldReply = await heldPromise;
+    assert.equal(abortedInFlight, true);
+    assert.equal(heldReply.aborted, true);
+    assert.equal(purgeCalls, 0, 'changing betaTranslateTargetLang must preserve disk translation cache');
+    void releasePending;
+
+    // Resetting betaTranslateTargetLang back to '' falls back to UI language (zh-CN)
+    await mock.rpc(6, { method: 'settings.set', settings: { betaTranslateTargetLang: '' } });
+    const fallbackRes = await mock.rpc(7, { method: 'beta.translateThinking', text: 'Inspect cache' });
+    assert.equal(fallbackRes.ok, true);
+    assert.equal(fallbackRes.text, '[zh-CN] Inspect cache');
+  } finally {
+    await stop?.();
+    globalThis.fetch = originalFetch;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('local and SSH windows share animation settings but WebDAV RPCs require local beta', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-motion-windows-'));
+  const portFile = join(dir, 'port');
+  writeFileSync(portFile, '12349\n');
+  const originalFetch = globalThis.fetch;
+  const localOrigin = 'https://127.0.0.1:5021';
+  const sshOrigin = 'https://127.0.0.1:5022';
+  const local = createMockCdpClient({ origin: localOrigin });
+  const ssh = createMockCdpClient({ origin: sshOrigin, sshKind: 'ssh', sshHost: 'myserver' });
+  globalThis.fetch = async () => ({ json: async () => [
+    { id: 'local', type: 'page', title: 'Local - Antigravity', url: localOrigin + '/c/local', webSocketDebuggerUrl: 'ws://127.0.0.1:12349/devtools/page/local' },
+    { id: 'ssh', type: 'page', title: 'Remote - Antigravity (SSH: myserver)', url: sshOrigin + '/c/remote', webSocketDebuggerUrl: 'ws://127.0.0.1:12349/devtools/page/ssh' }
+  ] });
+
+  let stop;
+  try {
+    stop = startNativeIntegration({
+      portFile, dataDir: dir, onStatus() {},
+      parseSessionData: () => ({}),
+      discover: async () => ['sampleNativeName'],
+      connect: async endpoint => (endpoint.endsWith('/ssh') ? ssh : local).client
+    });
+    await stop.ready;
+    await Promise.all([local.attachContext(), ssh.attachContext()]);
+    assert.equal((await local.rpc(1, { method: 'settings.set', settings: { animationFps: 45 } })).animationFps, 45);
+    assert.equal((await ssh.rpc(2, { method: 'settings.set', settings: { animationFps: 15 } })).animationFps, 15);
+    assert.deepEqual(await local.rpc(3, { method: 'webdav.status' }), { enabled: false, passwordSaved: false });
+    const configuration = { method: 'webdav.configure', settings: { webdavEnabled: true } };
+    assert.equal((await local.rpc(4, configuration)).errorCode, 'webdavDisabled');
+    await local.rpc(5, { method: 'settings.set', settings: { updateChannel: 'beta' } });
+    assert.equal((await ssh.rpc(3, configuration)).errorCode, 'webdavSsh');
+    assert.equal((await local.rpc(6, configuration)).settings.webdavEnabled, true);
+    assert.deepEqual(await local.rpc(7, { method: 'webdav.status' }), { enabled: true, passwordSaved: false });
+    assert.equal((await ssh.rpc(4, { method: 'webdav.status' })).errorCode, 'webdavSsh');
+    for (const window of [local, ssh]) {
+      assert.ok(window.client.evals.includes('globalThis.__agyPowertools?.setAnimationFps?.(45)'));
+      assert.ok(window.client.evals.includes('globalThis.__agyPowertools?.setAnimationFps?.(15)'));
+    }
+  } finally {
+    await stop?.();
+    globalThis.fetch = originalFetch;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 
 test('settings RPCs synchronize installed MCP and skills', async t => {

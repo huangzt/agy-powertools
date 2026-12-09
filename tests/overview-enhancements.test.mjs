@@ -140,7 +140,7 @@ function createOverviewHarness(accountsData = null, opts = {}, hooks = {}) {
   };
 
   const panels = context.__agyPanels({
-    version: '2.19.9',
+    version: '2.20.0-beta.7',
     t: v => context.__agyI18n.t(v, currentOpts.language),
     defaults: currentOpts,
     options: () => currentOpts,
@@ -540,6 +540,7 @@ test('Issue #275 Item 2: Model statistics TTFT P50/P90 sub-second tooltip and To
 });
 
 test('Issue #275 UI polish: Original 371-cell Heatmap restored & Usage/Device distributions split into 2 compact side-by-side cards', () => {
+  const day = 86_400_000;
   const now = Date.now();
   const sampleReq = (ts, extra = {}) => ({
     id: `r-${ts}`, timestampMs: ts, model: 'Gemini 4 Neon',

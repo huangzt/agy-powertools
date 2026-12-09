@@ -384,10 +384,13 @@ test('Direct-API worker gates disabled setting, executes parallel read-only tool
       enabled: true,
       externalSubagents: false,
       externalWorkerTarget: '',
+      externalAllowModelOverride: false,
       externalPermission: 'read-only',
       externalWorkerEffort: '',
       externalCodexEffort: '',
-      externalCodexServiceTier: ''
+      externalClaudeEffort: '',
+      externalCodexServiceTier: '',
+      trustedCompanionAdapters: []
     });
 
     let clock = 2_000_000;
@@ -798,7 +801,7 @@ test('scripts/external-agent-mcp.mjs exposes exact 3 clean Direct-API tools and 
 
       const listToolsRes = await sendRpc({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
       const toolNames = listToolsRes.result.tools.map(t => t.name);
-      assert.deepEqual(toolNames, ['external_list_workers', 'external_ask', 'external_worker_run']);
+      assert.deepEqual(toolNames, ['external_list_workers', 'external_ask', 'external_worker_run', 'external_wait_workers']);
       const listTool = listToolsRes.result.tools.find(t => t.name === 'external_list_workers');
       const askTool = listToolsRes.result.tools.find(t => t.name === 'external_ask');
       const runTool = listToolsRes.result.tools.find(t => t.name === 'external_worker_run');
@@ -1103,7 +1106,15 @@ test('Native Codex target routing, case-sensitive slugs, continueWorker auto-rou
     assert.equal(resumedWithOverride.ok, true);
     assert.equal(codexCalls[3].cwd, realpathSync(codexOverrideWs));
 
-    // 3. Explicit exact-case Codex model slug + explicit reasoningEffort override
+    // 3. Explicit exact-case Codex model slug + explicit reasoningEffort override (when opt-in override enabled)
+    writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({
+      enabled: true,
+      externalSubagents: true,
+      externalWorkerTarget: 'codex::default',
+      externalAllowModelOverride: true,
+      externalPermission: 'workspace-write',
+      externalCodexEffort: 'xhigh'
+    }), 'utf8');
     const slugRun = await service.runWorker({
       target: 'codex::cpa/gpt-6.2-astra',
       prompt: 'Check slug casing',
@@ -1530,6 +1541,14 @@ test('Codex worker and ask use live rollout contextWindow (overriding 500k defau
 
     // Explicit non-default Codex slug without rollout uses 258,400 estimate, never unrelated 500,000 defaultContextWindow,
     // and ask() with lastCachedTokens === 0 must not fall back to cumulative cachedInputTokens
+    writeFileSync(join(dataDir, 'settings.json'), JSON.stringify({
+      enabled: true,
+      externalSubagents: true,
+      externalWorkerTarget: 'codex::default',
+      externalAllowModelOverride: true,
+      externalPermission: 'read-only',
+      externalCodexEffort: 'high'
+    }), 'utf8');
     const noRolloutService = createExternalAgentService({
       dataDir,
       home: tmp.dir,
@@ -1846,12 +1865,13 @@ test('scripts/external-agent-mcp.mjs real stdio JSON-RPC supports fast 1-call co
         params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1.0' } }
       });
 
-      // 1. Verify exact 3 tools
+      // 1. Verify exact 4 tools
       const listTools = await sendRpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
       assert.deepEqual(listTools.result.tools.map(t => t.name), [
         'external_list_workers',
         'external_ask',
-        'external_worker_run'
+        'external_worker_run',
+        'external_wait_workers'
       ]);
 
       // 2. Fast worker completes in 1 call before waitMs
@@ -1997,6 +2017,7 @@ test('serial MCP calls launch multiple background workers and check their status
   const pending = new Map();
   const mcp = createExternalAgentMcpServer({
     dataDir: tmp.dir,
+    env: {},
     writeMessage: msg => replies.set(msg.id, msg.result),
     service: {
       runWorker({ prompt, initialSessionId }) {
@@ -2108,11 +2129,12 @@ test('createExternalAgentMcpServer handles timeout decoupling, request cancellat
   }), 'utf8');
 
   try {
-    // Verify exported TOOLS has exact 3 entries
+    // Verify exported TOOLS has exact 4 entries
     assert.deepEqual(EXTERNAL_MCP_TOOLS.map(t => t.name), [
       'external_list_workers',
       'external_ask',
-      'external_worker_run'
+      'external_worker_run',
+      'external_wait_workers'
     ]);
 
     // 1. Mock service tests: timeout defaults/clamping, detached signal, duplicate call coalescing, progress scoping, pruning
@@ -2181,6 +2203,8 @@ test('createExternalAgentMcpServer handles timeout decoupling, request cancellat
 
     const mcp = createExternalAgentMcpServer({
       service: mockService,
+      dataDir,
+      env: {},
       maxFinishedJobs: 3,
       writeMessage: msg => notifications.push(msg)
     });
@@ -2319,7 +2343,7 @@ test('createExternalAgentMcpServer handles timeout decoupling, request cancellat
         signal.addEventListener('abort', onAbort, { once: true });
       })
     });
-    const mcpDisk = createExternalAgentMcpServer({ service: mcpReaderService, writeMessage: () => {} });
+    const mcpDisk = createExternalAgentMcpServer({ service: mcpReaderService, dataDir, env: {}, writeMessage: () => {} });
     const callDiskTool = async (name, args) => {
       const res = await mcpDisk.handleToolCall({ name, arguments: args });
       return { isError: res.isError, payload: JSON.parse(res.content[0].text) };
@@ -2874,7 +2898,9 @@ test('cleanup invariants: deleted files gone, zero-hook hooks.json, clean mcp_co
     'lib/intent-predictor.mjs',
     'lib/settings.mjs',
     'lib/external-agent.mjs',
+    'lib/external-wakeup.mjs',
     'scripts/external-agent-mcp.mjs',
+    'scripts/external-worker-hook.mjs',
     'mcp_config.json',
     'hooks.json',
     'skills/external-subagent/SKILL.md',
@@ -2882,7 +2908,8 @@ test('cleanup invariants: deleted files gone, zero-hook hooks.json, clean mcp_co
     'tests/codex-bridge.test.mjs',
     'tests/model-context.test.mjs',
     'tests/external-compaction.test.mjs',
-    'tests/external-agent.test.mjs'
+    'tests/external-agent.test.mjs',
+    'tests/external-wakeup.test.mjs'
   ];
   const forbiddenMiddleDotRe = /[\u00b7\u2022\u2027\u30fb]/;
   const forbiddenLocalPathRe = new RegExp(['1', 'Sync|Users[/\\\\]Y', 'OU'].join(''), 'i');
@@ -3674,6 +3701,119 @@ test('Direct worker actually retries a terminated response with UND_ERR_SOCKET',
   assert.equal(result.text, 'Recovered after socket interruption');
 });
 
+test('Issue #228: Direct-API subagents honor externalWorkerEffort across ask, runWorker, continueWorker, listWorkers, and persist reasoningEffort cleanly', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-ext-worker-effort-'));
+  const cwd = join(dir, 'ws');
+  mkdirSync(cwd, { recursive: true });
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const providerStore = {
+    list: () => [{ id: 'prov_ds', name: 'DeepSeek', protocol: 'openai', baseUrl: 'https://api.deepseek.com/v1', apiKey: 'sk-ds', models: ['deepseek-r1'] }],
+    resolveModel: ref => ({
+      ok: true,
+      provider: { id: 'prov_ds', name: 'DeepSeek', protocol: 'openai' },
+      protocol: 'openai',
+      baseUrl: 'https://api.deepseek.com/v1',
+      apiKey: 'sk-ds',
+      model: ref.split('::')[1]
+    }),
+    resolveModelAsync: async ref => providerStore.resolveModel(ref)
+  };
+
+  // Legacy Codex-only externalCodexEffort does NOT leak onto a custom provider target
+  writeFileSync(join(dir, 'settings.json'), JSON.stringify({
+    externalSubagents: true,
+    externalWorkerTarget: 'prov_ds::deepseek-r1',
+    externalPermission: 'read-only',
+    externalCodexEffort: 'ultra'
+  }));
+  const noLeak = readExternalSubagentSettings(dir);
+  assert.equal(noLeak.externalWorkerEffort, '');
+  assert.equal(noLeak.externalCodexEffort, 'ultra');
+
+  // Legacy Codex target inherits externalCodexEffort when externalWorkerEffort is absent
+  writeFileSync(join(dir, 'settings.json'), JSON.stringify({
+    externalSubagents: true,
+    externalWorkerTarget: 'codex::default',
+    externalPermission: 'read-only',
+    externalCodexEffort: 'high'
+  }));
+  assert.equal(readExternalSubagentSettings(dir).externalWorkerEffort, 'high');
+
+  // Custom provider with externalWorkerEffort: 'high'
+  writeFileSync(join(dir, 'settings.json'), JSON.stringify({
+    externalSubagents: true,
+    externalWorkerTarget: 'prov_ds::deepseek-r1',
+    externalPermission: 'read-only',
+    externalWorkerEffort: 'high'
+  }));
+
+  const receivedCalls = [];
+  const service = createExternalAgentService({
+    dataDir: dir,
+    providerStore,
+    listCodexModelsFn: async () => ({ available: false, models: [], path: '', version: '', source: '', fromPath: false, hasCodexHome: false, defaultModel: '', defaultEffort: '' }),
+    completeAgentTurnFn: async req => {
+      receivedCalls.push(req);
+      return { ok: true, text: `done:${req.reasoningEffort || 'default'}`, thinking: '', toolCalls: [], usage: { inputTokens: 10, outputTokens: 5 } };
+    }
+  });
+
+  // listWorkers reports configured reasoningEffort for custom provider
+  const listed = await service.listWorkers();
+  assert.equal(listed.configured.backend, 'api');
+  assert.equal(listed.configured.reasoningEffort, 'high');
+
+  // ask forwards externalWorkerEffort and supports explicit override when externalAllowModelOverride is enabled
+  const askDefault = await service.ask({ prompt: 'Quick check' });
+  assert.equal(askDefault.ok, true, askDefault.error);
+  assert.equal(askDefault.reasoningEffort, 'high');
+  assert.equal(receivedCalls.at(-1).reasoningEffort, 'high');
+
+  writeFileSync(join(dir, 'settings.json'), JSON.stringify({
+    externalSubagents: true,
+    externalWorkerTarget: 'prov_ds::deepseek-r1',
+    externalAllowModelOverride: true,
+    externalPermission: 'read-only',
+    externalWorkerEffort: 'high'
+  }));
+  const askOverride = await service.ask({ prompt: 'No thinking', reasoningEffort: 'none' });
+  assert.equal(askOverride.ok, true, askOverride.error);
+  assert.equal(askOverride.reasoningEffort, 'none');
+  assert.equal(receivedCalls.at(-1).reasoningEffort, 'none');
+
+  // runWorker forwards externalWorkerEffort, persists it in session & status, and continueWorker preserves it
+  const runRes = await service.runWorker({ prompt: 'Inspect files', cwd, permission: 'read-only' });
+  assert.equal(runRes.ok, true, runRes.error);
+  assert.equal(runRes.reasoningEffort, 'high');
+  assert.equal(receivedCalls.at(-1).reasoningEffort, 'high');
+
+  const detail = service.getSessionDetail({ sessionId: runRes.sessionId }).session;
+  assert.equal(detail.reasoningEffort, 'high');
+
+  const contRes = await service.continueWorker({ sessionId: runRes.sessionId, prompt: 'Follow up', cwd });
+  assert.equal(contRes.ok, true, contRes.error);
+  assert.equal(contRes.reasoningEffort, 'high');
+  assert.equal(receivedCalls.at(-1).reasoningEffort, 'high');
+
+  // Explicit invalid reasoningEffort fails cleanly
+  const badRes = await service.runWorker({ prompt: 'Bad', cwd, reasoningEffort: 'high;rm' });
+  assert.equal(badRes.ok, false);
+  assert.equal(badRes.code, 'invalid-reasoning-effort');
+
+  // When externalWorkerEffort is '', reasoningEffort is NOT passed to completeAgentTurn
+  writeFileSync(join(dir, 'settings.json'), JSON.stringify({
+    externalSubagents: true,
+    externalWorkerTarget: 'prov_ds::deepseek-r1',
+    externalPermission: 'read-only',
+    externalWorkerEffort: ''
+  }));
+  const defaultRun = await service.runWorker({ prompt: 'Default effort run', cwd });
+  assert.equal(defaultRun.ok, true, defaultRun.error);
+  assert.equal(Object.hasOwn(receivedCalls.at(-1), 'reasoningEffort'), false);
+  assert.equal(Object.hasOwn(defaultRun, 'reasoningEffort'), false);
+});
+
 test('Codex grants full access only with opt-in, rechecks the resume ceiling, and inherits externalCodexServiceTier, supports per-call overrides across ask/runWorker/continueWorker, persists in session, and rejects invalid values', async t => {
   const tmp = makeTempDir('agy-ext-service-tier-');
   t.after(tmp.clean);
@@ -3762,7 +3902,9 @@ test('Codex grants full access only with opt-in, rechecks the resume ceiling, an
   const fullResume = await service.continueWorker({ sessionId: full.sessionId, prompt: 'Continue' });
   assert.equal(fullResume.effectivePermission, 'full-access');
   assert.equal(recordedExecCalls.at(-1).sessionId, 'thread_service_tier_1');
+  writeFileSync(settingsPath, JSON.stringify({ ...settings, externalAllowModelOverride: true }), 'utf8');
   assert.equal((await runThroughMcp({ target: 'provider1::gpt-test', permission: 'full-access' })).code, 'unsupported-permission');
+  writeFileSync(settingsPath, JSON.stringify(settings), 'utf8');
   assert.ok(!getWorkspaceToolDefinitions('full-access').some(tool => tool.name === 'run_command'));
 
   for (const ceiling of ['workspace-write', 'read-only']) {
@@ -3869,6 +4011,7 @@ test('Codex grants full access only with opt-in, rechecks the resume ceiling, an
   }
 });
 
+
 test('direct API workers calibrate saved Gemini 4 Hydrogen none before sending requests', async t => {
   const { dir } = makeTempDir();
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -3896,7 +4039,569 @@ test('direct API workers calibrate saved Gemini 4 Hydrogen none before sending r
   assert.equal(worker.ok, true, worker.error);
   assert.equal(worker.reasoningEffort, undefined);
   assert.equal(bodies[1].generationConfig?.thinkingConfig, undefined);
+  writeFileSync(join(dir, 'settings.json'), JSON.stringify({
+    externalSubagents: true, externalWorkerTarget: target, externalWorkerEffort: 'none', externalAllowModelOverride: true
+  }));
   const explicit = await service.ask({ prompt: 'Check Hydrogen', reasoningEffort: 'xhigh', enableProviderWebSearch: false });
   assert.equal(explicit.ok, true, explicit.error);
   assert.deepEqual(bodies[2].generationConfig.thinkingConfig, { thinkingLevel: 'XHIGH' });
+});
+
+test('direct API workers compute speedTps from SSE decode span rather than TTFT wall time and null out coalesced single-chunk streams', async t => {
+  const { dir } = makeTempDir();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'settings.json'), JSON.stringify({
+    enabled: true,
+    externalSubagents: true,
+    externalWorkerTarget: 'prov_sse::gpt-test'
+  }));
+  writeFileSync(join(dir, 'ai-providers.json'), JSON.stringify({
+    providers: [{
+      id: 'prov_sse',
+      name: 'SSE Fixture',
+      protocol: 'openai',
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'sk-test',
+      models: ['gpt-test']
+    }]
+  }));
+
+  let callIndex = 0;
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const service = createExternalAgentService({
+    dataDir: dir,
+    fetcher: async () => {
+      callIndex += 1;
+      const encoder = new TextEncoder();
+      if (callIndex === 1) {
+        // Simulate TTFT delay before first token, then ~60ms streaming decode span across chunks
+        const stream = new ReadableStream({
+          async start(controller) {
+            await sleep(80);
+            controller.enqueue(encoder.encode('data: {"id":"chat_1","choices":[{"delta":{"content":"Hello "}}]}\n\n'));
+            await sleep(60);
+            controller.enqueue(encoder.encode(
+              'data: {"id":"chat_1","choices":[{"delta":{"content":"world"},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"completion_tokens":60}}\n\ndata: [DONE]\n\n'
+            ));
+            controller.close();
+          }
+        });
+        return new Response(stream, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+      }
+      // Coalesced single-chunk SSE stream: no measurable decode span -> speedTps must be null (not fabricated from wall time)
+      const coalesced = [
+        'data: {"id":"chat_2","choices":[{"delta":{"content":"Coalesced"},"finish_reason":"stop"}],"usage":{"prompt_tokens":120,"completion_tokens":40}}\n\n',
+        'data: [DONE]\n\n'
+      ].join('');
+      return new Response(coalesced, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }
+  });
+
+  const streamed = await service.runWorker({ prompt: 'Stream tokens', cwd: dir, enableProviderWebSearch: false });
+  assert.equal(streamed.ok, true, streamed.error);
+  assert.ok(typeof streamed.speedTps === 'number' && streamed.speedTps > 500, `expected decode-span speedTps excluding 80ms TTFT, got ${streamed.speedTps}`);
+
+  const resumed = await service.continueWorker({ sessionId: streamed.sessionId, prompt: 'Coalesced follow-up', cwd: dir, enableProviderWebSearch: false });
+  assert.equal(resumed.ok, true, resumed.error);
+  assert.equal(resumed.speedTps, null);
+});
+
+test('Issue #435: edit_file handles pure CRLF, pure LF, and mixed CRLF/LF line endings deterministically without ReDoS', async () => {
+  const tmp = makeTempDir('agy-edit-eol-');
+  try {
+    const ws = tmp.dir;
+
+    // 1. Pure CRLF file edited with multi-line LF target/replacement preserves pure CRLF
+    const crlfMulti = join(ws, 'crlf-multi.txt');
+    writeFileSync(crlfMulti, 'const a = 1;\r\nconst b = 2;\r\nconst c = 3;\r\n', 'utf8');
+    const touched1 = new Map();
+    const res1 = await executeWorkspaceTool({
+      name: 'edit_file',
+      args: {
+        path: 'crlf-multi.txt',
+        target: 'const a = 1;\nconst b = 2;',
+        replacement: 'const a = 10;\nconst b = 20;\nconst b2 = 25;'
+      },
+      workspaceRoot: ws,
+      permission: 'workspace-write',
+      touchedFiles: touched1
+    });
+    assert.equal(res1.ok, true, res1.error);
+    assert.equal(res1.replacements, 1);
+    assert.equal(res1.addedLines, 3);
+    assert.equal(res1.removedLines, 2);
+    assert.equal(
+      readFileSync(crlfMulti, 'utf8'),
+      'const a = 10;\r\nconst b = 20;\r\nconst b2 = 25;\r\nconst c = 3;\r\n'
+    );
+
+    // Leading LF in target on pure CRLF must NOT split preceding \r\n or leave orphan \r
+    const res1b = await executeWorkspaceTool({
+      name: 'edit_file',
+      args: {
+        path: 'crlf-multi.txt',
+        target: '\nconst c = 3;',
+        replacement: '\nconst c = 30;'
+      },
+      workspaceRoot: ws,
+      permission: 'workspace-write',
+      touchedFiles: touched1
+    });
+    assert.equal(res1b.ok, true, res1b.error);
+    assert.equal(
+      readFileSync(crlfMulti, 'utf8'),
+      'const a = 10;\r\nconst b = 20;\r\nconst b2 = 25;\r\nconst c = 30;\r\n'
+    );
+
+    // 2. Pure CRLF file single-line exact match inserting multi-line LF normalizes replacement to CRLF
+    const crlfSingle = join(ws, 'crlf-single.txt');
+    writeFileSync(crlfSingle, 'header\r\nplaceholder\r\nfooter\r\n', 'utf8');
+    const res2 = await executeWorkspaceTool({
+      name: 'edit_file',
+      args: {
+        path: 'crlf-single.txt',
+        target: 'placeholder',
+        replacement: 'lineA\nlineB\nlineC'
+      },
+      workspaceRoot: ws,
+      permission: 'workspace-write',
+      touchedFiles: new Map()
+    });
+    assert.equal(res2.ok, true, res2.error);
+    assert.equal(
+      readFileSync(crlfSingle, 'utf8'),
+      'header\r\nlineA\r\nlineB\r\nlineC\r\nfooter\r\n'
+    );
+
+    // Explicit CRLF target + LF replacement is preserved as caller-intended
+    const res2b = await executeWorkspaceTool({
+      name: 'edit_file',
+      args: {
+        path: 'crlf-single.txt',
+        target: 'header\r\nlineA',
+        replacement: 'header\nlineA'
+      },
+      workspaceRoot: ws,
+      permission: 'workspace-write',
+      touchedFiles: new Map()
+    });
+    assert.equal(res2b.ok, true, res2b.error);
+    assert.equal(
+      readFileSync(crlfSingle, 'utf8'),
+      'header\nlineA\r\nlineB\r\nlineC\r\nfooter\r\n'
+    );
+
+    // 3. Pure LF file edited with CRLF target/replacement normalizes to pure LF
+    const lfFile = join(ws, 'pure-lf.txt');
+    writeFileSync(lfFile, 'alpha\nbeta\ngamma\n', 'utf8');
+    const res3 = await executeWorkspaceTool({
+      name: 'edit_file',
+      args: {
+        path: 'pure-lf.txt',
+        target: 'alpha\r\nbeta',
+        replacement: 'ALPHA\r\nBETA\r\nDELTA'
+      },
+      workspaceRoot: ws,
+      permission: 'workspace-write',
+      touchedFiles: new Map()
+    });
+    assert.equal(res3.ok, true, res3.error);
+    assert.equal(readFileSync(lfFile, 'utf8'), 'ALPHA\nBETA\nDELTA\ngamma\n');
+
+    // 4. Mixed CRLF/LF file: ambiguous rejection, replaceAll per-span EOL preservation, literal $&, and boundary offsets
+    const mixedFile = join(ws, 'mixed.txt');
+    const mixedInitial = 'block\r\nend\r\nmiddle\nblock\nend\n';
+    writeFileSync(mixedFile, mixedInitial, 'utf8');
+
+    const ambig = await executeWorkspaceTool({
+      name: 'edit_file',
+      args: {
+        path: 'mixed.txt',
+        target: 'block\r\nend\n',
+        replacement: 'item $& 1\nitem 2\n'
+      },
+      workspaceRoot: ws,
+      permission: 'workspace-write',
+      touchedFiles: new Map()
+    });
+    assert.equal(ambig.ok, false);
+    assert.equal(ambig.error, 'Target text matched 2 locations; provide more context or set replaceAll=true');
+    assert.equal(readFileSync(mixedFile, 'utf8'), mixedInitial);
+
+    const mixedReplaceAll = await executeWorkspaceTool({
+      name: 'edit_file',
+      args: {
+        path: 'mixed.txt',
+        target: 'block\r\nend\n',
+        replacement: 'item $& 1\nitem 2\n',
+        replaceAll: true
+      },
+      workspaceRoot: ws,
+      permission: 'workspace-write',
+      touchedFiles: new Map()
+    });
+    assert.equal(mixedReplaceAll.ok, true, mixedReplaceAll.error);
+    assert.equal(mixedReplaceAll.replacements, 2);
+    assert.equal(
+      readFileSync(mixedFile, 'utf8'),
+      'item $& 1\r\nitem 2\r\nmiddle\nitem $& 1\nitem 2\n'
+    );
+
+    // Mixed file boundary offsets: must not swallow trailing \r of following CRLF, and must include leading \r of matched CRLF
+    const boundaryFile = join(ws, 'mixed-boundary.txt');
+    writeFileSync(boundaryFile, 'ab\r\nc\nde\r\n', 'utf8');
+    const boundaryTail = await executeWorkspaceTool({
+      name: 'edit_file',
+      args: {
+        path: 'mixed-boundary.txt',
+        target: 'c\nde',
+        replacement: 'C\nDE'
+      },
+      workspaceRoot: ws,
+      permission: 'workspace-write',
+      touchedFiles: new Map()
+    });
+    assert.equal(boundaryTail.ok, true, boundaryTail.error);
+    assert.equal(readFileSync(boundaryFile, 'utf8'), 'ab\r\nC\nDE\r\n');
+
+    writeFileSync(boundaryFile, 'ab\r\nc\nde\r\n', 'utf8');
+    const boundaryLead = await executeWorkspaceTool({
+      name: 'edit_file',
+      args: {
+        path: 'mixed-boundary.txt',
+        target: '\nc\nd',
+        replacement: '\nC\nD'
+      },
+      workspaceRoot: ws,
+      permission: 'workspace-write',
+      touchedFiles: new Map()
+    });
+    assert.equal(boundaryLead.ok, true, boundaryLead.error);
+    assert.equal(readFileSync(boundaryFile, 'utf8'), 'ab\r\nC\r\nDe\r\n');
+
+    // Non-matching target still returns standard error across all EOL modes
+    for (const file of ['crlf-multi.txt', 'pure-lf.txt', 'mixed.txt']) {
+      const miss = await executeWorkspaceTool({
+        name: 'edit_file',
+        args: { path: file, target: 'missing\nlines', replacement: 'nope' },
+        workspaceRoot: ws,
+        permission: 'workspace-write',
+        touchedFiles: new Map()
+      });
+      assert.equal(miss.ok, false);
+      assert.equal(miss.error, 'Target text was not found in file');
+    }
+  } finally {
+    tmp.clean();
+  }
+});
+
+test('Issue #422: externalAllowModelOverride locks configured target and effort by default and permits overrides only when opted in or unset', async t => {
+  const tmp = makeTempDir('agy-ext-lock-422-');
+  t.after(tmp.clean);
+  const dataDir = join(tmp.dir, 'data');
+  const ws = join(tmp.dir, 'ws');
+  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(ws, { recursive: true });
+  const settingsPath = join(dataDir, 'settings.json');
+
+  const apiCalls = [];
+  const codexCalls = [];
+  const claudeCalls = [];
+
+  const providerStore = {
+    list: () => [
+      { id: 'prov_a', name: 'Provider A', protocol: 'openai', baseUrl: 'https://a.example/v1', apiKey: 'sk-a', models: ['model-a'] },
+      { id: 'prov_b', name: 'Provider B', protocol: 'openai', baseUrl: 'https://b.example/v1', apiKey: 'sk-b', models: ['model-b'] }
+    ],
+    resolveModel: ref => {
+      const [providerId, model] = String(ref || '').split('::');
+      return {
+        ok: true,
+        provider: { id: providerId, name: providerId === 'prov_a' ? 'Provider A' : 'Provider B', protocol: 'openai' },
+        protocol: 'openai',
+        baseUrl: `https://${providerId}.example/v1`,
+        apiKey: 'sk-test',
+        model
+      };
+    },
+    resolveModelAsync: async ref => providerStore.resolveModel(ref)
+  };
+
+  const service = createExternalAgentService({
+    dataDir,
+    providerStore,
+    listCodexModelsFn: async () => ({
+      available: true,
+      path: '/usr/local/bin/codex',
+      version: '0.175.0',
+      source: 'codex-cli',
+      fromPath: true,
+      hasCodexHome: true,
+      defaultModel: 'codex-default-model',
+      defaultEffort: 'medium',
+      models: []
+    }),
+    runCodexExecFn: async opts => {
+      codexCalls.push(opts);
+      return {
+        ok: true,
+        threadId: opts.sessionId || 'thr_lock_1',
+        resumeCommand: 'codex resume thr_lock_1',
+        text: `codex:${opts.model || 'default'}:${opts.reasoningEffort || 'none'}`,
+        steps: [],
+        touchedFiles: [],
+        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+        durationMs: 20
+      };
+    },
+    listClaudeModelsFn: async () => ({
+      available: true,
+      path: '/usr/local/bin/claude',
+      version: '2.1.336',
+      source: 'claude-cli',
+      fromPath: true,
+      capabilities: { permissionPromptsNone: true },
+      defaultModel: 'sonnet',
+      defaultEffort: 'medium',
+      models: [{ model: 'sonnet', isDefault: true, supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] }]
+    }),
+    runClaudeExecFn: async opts => {
+      claudeCalls.push(opts);
+      return {
+        text: `claude:${opts.model || 'default'}:${opts.reasoningEffort || 'none'}`,
+        model: opts.model || 'sonnet',
+        claudeSessionId: opts.sessionId || 'claude_lock_1',
+        usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+        durationMs: 20
+      };
+    },
+    completeAgentTurnFn: async opts => {
+      apiCalls.push(opts);
+      return {
+        ok: true,
+        text: `api:${opts.model}:${opts.reasoningEffort || 'default'}`,
+        thinking: '',
+        toolCalls: [],
+        usage: { inputTokens: 10, outputTokens: 5 }
+      };
+    }
+  });
+
+  // 1. Direct-API target + effort configured with default externalAllowModelOverride: false
+  writeFileSync(settingsPath, JSON.stringify({
+    enabled: true,
+    externalSubagents: true,
+    externalWorkerTarget: 'prov_a::model-a',
+    externalWorkerEffort: 'high',
+    externalPermission: 'read-only'
+  }), 'utf8');
+
+  assert.equal(readExternalSubagentSettings(dataDir).externalAllowModelOverride, false);
+  const listedLocked = await service.listWorkers();
+  assert.equal(listedLocked.settings.externalAllowModelOverride, false);
+  assert.equal(listedLocked.configured.allowModelOverride, false);
+  assert.ok(service.allocateSessionId('codex::other-model').startsWith('ext_'));
+
+  const lockedAsk = await service.ask({
+    target: 'prov_b::model-b',
+    reasoningEffort: 'low',
+    prompt: 'Try overriding target and effort'
+  });
+  assert.equal(lockedAsk.ok, true, lockedAsk.error);
+  assert.equal(lockedAsk.target, 'prov_a::model-a');
+  assert.equal(lockedAsk.model, 'model-a');
+  assert.equal(lockedAsk.reasoningEffort, 'high');
+  assert.equal(lockedAsk.targetLocked, true);
+  assert.equal(lockedAsk.requestedTarget, 'prov_b::model-b');
+  assert.equal(lockedAsk.effortLocked, true);
+  assert.equal(lockedAsk.requestedReasoningEffort, 'low');
+  assert.equal(apiCalls.at(-1).model, 'model-a');
+  assert.equal(apiCalls.at(-1).reasoningEffort, 'high');
+
+  // Matching configured target and effort does NOT flag targetLocked or effortLocked
+  const matchingAsk = await service.ask({
+    target: 'prov_a::model-a',
+    reasoningEffort: 'high',
+    prompt: 'Same as settings'
+  });
+  assert.equal(matchingAsk.ok, true, matchingAsk.error);
+  assert.equal(matchingAsk.targetLocked, undefined);
+  assert.equal(matchingAsk.effortLocked, undefined);
+
+  // runWorker locks both target and effort, and continueWorker locks effort
+  const lockedRun = await service.runWorker({
+    target: 'codex::other-model',
+    reasoningEffort: 'low',
+    prompt: 'Worker locked test',
+    cwd: ws
+  });
+  assert.equal(lockedRun.ok, true, lockedRun.error);
+  assert.equal(lockedRun.backend, 'api');
+  assert.equal(lockedRun.target, 'prov_a::model-a');
+  assert.equal(lockedRun.reasoningEffort, 'high');
+  assert.equal(lockedRun.targetLocked, true);
+  assert.equal(lockedRun.requestedTarget, 'codex::other-model');
+  assert.equal(lockedRun.effortLocked, true);
+  assert.equal(lockedRun.requestedReasoningEffort, 'low');
+
+  const lockedContinue = await service.continueWorker({
+    sessionId: lockedRun.sessionId,
+    reasoningEffort: 'none',
+    prompt: 'Follow up with different effort',
+    cwd: ws
+  });
+  assert.equal(lockedContinue.ok, true, lockedContinue.error);
+  assert.equal(lockedContinue.reasoningEffort, 'high');
+  assert.equal(lockedContinue.effortLocked, true);
+  assert.equal(lockedContinue.requestedReasoningEffort, 'none');
+  assert.equal(lockedContinue.targetLocked, undefined);
+  assert.equal(apiCalls.at(-1).reasoningEffort, 'high');
+
+  // 2. Codex configured target + effort lock across ask, runWorker, continueWorker
+  writeFileSync(settingsPath, JSON.stringify({
+    enabled: true,
+    externalSubagents: true,
+    externalWorkerTarget: 'codex::default',
+    externalCodexEffort: 'xhigh',
+    externalPermission: 'read-only'
+  }), 'utf8');
+  assert.ok(service.allocateSessionId('prov_b::model-b').startsWith('codex_'));
+
+  const lockedCodexAsk = await service.ask({
+    target: 'codex::other-slug',
+    reasoningEffort: 'low',
+    prompt: 'Locked codex ask'
+  });
+  assert.equal(lockedCodexAsk.ok, true, lockedCodexAsk.error);
+  assert.equal(lockedCodexAsk.target, 'codex::default');
+  assert.equal(lockedCodexAsk.reasoningEffort, 'xhigh');
+  assert.equal(lockedCodexAsk.targetLocked, true);
+  assert.equal(lockedCodexAsk.requestedTarget, 'codex::other-slug');
+  assert.equal(lockedCodexAsk.effortLocked, true);
+  assert.equal(codexCalls.at(-1).model, '');
+  assert.equal(codexCalls.at(-1).reasoningEffort, 'xhigh');
+
+  const lockedCodexRun = await service.runWorker({
+    target: 'prov_a::model-a',
+    reasoningEffort: 'low',
+    prompt: 'Locked codex run',
+    cwd: ws
+  });
+  assert.equal(lockedCodexRun.ok, true, lockedCodexRun.error);
+  assert.equal(lockedCodexRun.backend, 'codex');
+  assert.equal(lockedCodexRun.target, 'codex::default');
+  assert.equal(lockedCodexRun.reasoningEffort, 'xhigh');
+  assert.equal(lockedCodexRun.targetLocked, true);
+  assert.equal(lockedCodexRun.effortLocked, true);
+
+  // 3. Claude configured target + effort locks cleanly even if caller passed a Codex-only effort ('ultra')
+  writeFileSync(settingsPath, JSON.stringify({
+    enabled: true,
+    externalSubagents: true,
+    externalWorkerTarget: 'claude::sonnet',
+    externalClaudeEffort: 'high',
+    externalPermission: 'read-only'
+  }), 'utf8');
+
+  const lockedClaudeAsk = await service.ask({
+    target: 'codex::other-slug',
+    reasoningEffort: 'ultra',
+    prompt: 'Locked claude ask'
+  });
+  assert.equal(lockedClaudeAsk.ok, true, lockedClaudeAsk.error);
+  assert.equal(lockedClaudeAsk.backend, 'claude');
+  assert.equal(lockedClaudeAsk.target, 'claude::sonnet');
+  assert.equal(lockedClaudeAsk.reasoningEffort, 'high');
+  assert.equal(lockedClaudeAsk.targetLocked, true);
+  assert.equal(lockedClaudeAsk.effortLocked, true);
+  assert.equal(claudeCalls.at(-1).model, 'sonnet');
+  assert.equal(claudeCalls.at(-1).reasoningEffort, 'high');
+
+  // 4. Opt-in externalAllowModelOverride: true allows explicit target & effort overrides
+  writeFileSync(settingsPath, JSON.stringify({
+    enabled: true,
+    externalSubagents: true,
+    externalWorkerTarget: 'prov_a::model-a',
+    externalWorkerEffort: 'high',
+    externalAllowModelOverride: true,
+    externalPermission: 'read-only'
+  }), 'utf8');
+
+  const listedUnlocked = await service.listWorkers();
+  assert.equal(listedUnlocked.settings.externalAllowModelOverride, true);
+  assert.equal(listedUnlocked.configured.allowModelOverride, true);
+  assert.ok(service.allocateSessionId('codex::other-model').startsWith('codex_'));
+
+  const unlockedAsk = await service.ask({
+    target: 'prov_b::model-b',
+    reasoningEffort: 'low',
+    prompt: 'Override allowed'
+  });
+  assert.equal(unlockedAsk.ok, true, unlockedAsk.error);
+  assert.equal(unlockedAsk.target, 'prov_b::model-b');
+  assert.equal(unlockedAsk.reasoningEffort, 'low');
+  assert.equal(unlockedAsk.targetLocked, undefined);
+  assert.equal(unlockedAsk.effortLocked, undefined);
+
+  const unlockedRun = await service.runWorker({
+    target: 'codex::custom-slug',
+    reasoningEffort: 'medium',
+    prompt: 'Override worker',
+    cwd: ws
+  });
+  assert.equal(unlockedRun.ok, true, unlockedRun.error);
+  assert.equal(unlockedRun.backend, 'codex');
+  assert.equal(unlockedRun.target, 'codex::custom-slug');
+  assert.equal(unlockedRun.reasoningEffort, 'medium');
+  assert.equal(unlockedRun.targetLocked, undefined);
+  assert.equal(unlockedRun.effortLocked, undefined);
+
+  // 5. When externalWorkerTarget / externalWorkerEffort are unset (Auto), explicit values still work even when externalAllowModelOverride is false
+  writeFileSync(settingsPath, JSON.stringify({
+    enabled: true,
+    externalSubagents: true,
+    externalWorkerTarget: '',
+    externalWorkerEffort: '',
+    externalAllowModelOverride: false,
+    externalPermission: 'read-only'
+  }), 'utf8');
+
+  const autoAsk = await service.ask({
+    target: 'prov_b::model-b',
+    reasoningEffort: 'medium',
+    prompt: 'Auto target and effort'
+  });
+  assert.equal(autoAsk.ok, true, autoAsk.error);
+  assert.equal(autoAsk.target, 'prov_b::model-b');
+  assert.equal(autoAsk.reasoningEffort, 'medium');
+  assert.equal(autoAsk.targetLocked, undefined);
+  assert.equal(autoAsk.effortLocked, undefined);
+
+  // Target configured but effort unset: target is locked while effort override is respected
+  writeFileSync(settingsPath, JSON.stringify({
+    enabled: true,
+    externalSubagents: true,
+    externalWorkerTarget: 'prov_a::model-a',
+    externalWorkerEffort: '',
+    externalAllowModelOverride: false,
+    externalPermission: 'read-only'
+  }), 'utf8');
+
+  const partialLock = await service.ask({
+    target: 'prov_b::model-b',
+    reasoningEffort: 'low',
+    prompt: 'Target locked, effort unset'
+  });
+  assert.equal(partialLock.ok, true, partialLock.error);
+  assert.equal(partialLock.target, 'prov_a::model-a');
+  assert.equal(partialLock.reasoningEffort, 'low');
+  assert.equal(partialLock.targetLocked, true);
+  assert.equal(partialLock.effortLocked, undefined);
+
+  // SKILL.md contains no hardcoded Astra model examples and guides omitting target/reasoningEffort
+  const skillText = readFileSync(resolve('skills/external-subagent/SKILL.md'), 'utf8');
+  assert.equal(/gpt-6\.2-astra/i.test(skillText), false);
+  assert.match(skillText, /omit `target` and `reasoningEffort`/i);
+  assert.match(skillText, /Allow main chat to override model & effort/);
 });

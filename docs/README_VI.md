@@ -8,7 +8,7 @@
     <a href="https://github.com/WhiteBr1ck/agy-powertools/releases"><img src="https://img.shields.io/github/v/release/WhiteBr1ck/agy-powertools?label=Release&color=2563eb" height="20" alt="Release" /></a>
     <a href="https://github.com/WhiteBr1ck/agy-powertools/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhiteBr1ck/agy-powertools/ci.yml?label=CI" height="20" alt="CI" /></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/WhiteBr1ck/agy-powertools?label=License&color=16a34a" height="20" alt="MIT License" /></a>
-    <img src="https://img.shields.io/badge/Antigravity-2.33--2.38%2B-0f172a" height="20" alt="Antigravity 2.33-2.38+" />
+    <img src="https://img.shields.io/badge/Antigravity-2.33--2.39%2B-0f172a" height="20" alt="Antigravity 2.33-2.39+" />
     <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933" height="20" alt="Node.js >= 22.13" />
     <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WSL2-475569" height="20" alt="Platform" />
   </p>
@@ -128,7 +128,7 @@ Powertools duy trì hai kênh phát hành là **Ổn định (Stable)** và **Be
 
 | Hạng mục | Ổn định (Stable) | Beta |
 | --- | --- | --- |
-| Nhánh phiên bản | `v2.19.x` | `v2.20.0-beta.x` |
+| Nhánh phiên bản | `v2.20.x` | `v2.21.0-beta.x` |
 | Kênh mặc định | Bật sẵn khi cài mới | Chủ động chuyển trong Cài đặt |
 | Nhịp phát hành | Ổn định hơn, tập trung vào bản sửa đã kiểm chứng và tương thích ứng dụng | Thường xuyên hơn, đưa tính năng mới ra sớm để hoàn thiện |
 | Phù hợp cho | Công việc hằng ngày cần hành vi ổn định | Trải nghiệm sớm tính năng mới và đóng góp phản hồi |
@@ -139,9 +139,9 @@ Powertools duy trì hai kênh phát hành là **Ổn định (Stable)** và **Be
 2. Đổi **Kênh cập nhật** sang **Beta** hoặc **Ổn định (Stable)**, sau đó nhấn **Kiểm tra cập nhật** để cài đặt.
 3. Khi chuyển từ Beta về Stable, plugin **không ép hạ phiên bản**. Bản dựng hiện tại sẽ được giữ nguyên cho tới khi có phiên bản Stable mới hơn được phát hành. Việc chuyển kênh giữ nguyên cài đặt, tài khoản đã lưu và lịch sử sử dụng cục bộ.
 
-### Các tính năng hiện chỉ có trên v2.20 Beta
+### Điểm nổi bật trong v2.20.0 Stable
 
-Những tính năng sau hiện có trong `v2.20.0-beta.x` và sẽ được đưa lên bản Stable sau khi kiểm chứng ổn định:
+Các tính năng sau từ `v2.20.0-beta.x` hiện đã có trong bản `v2.20.0` Stable (tính năng thử nghiệm mới sẽ có trước trên `v2.21.0-beta.x`):
 
 - **Không gian làm việc và xem trước ngoại tuyến**: Thanh trạng thái Git và chuyển nhánh phía trên khung nhập (mở thư mục làm việc, tìm và chuyển nhánh cục bộ, nhận diện worktree đang dùng, mặc định tắt); xem trước tài liệu Office ngoại tuyến cho `.xlsx`, `.csv`, `.tsv` và `.docx` (mặc định tắt); xem trước tệp HTML cục bộ trong trình duyệt tích hợp (mặc định tắt).
 - **Trợ lý AI và tác nhân phụ bên ngoài**: Bổ sung backend **Claude Code CLI** cục bộ cho tác nhân phụ bên ngoài; bộ chọn nhiều cột hợp nhất cho nhà cung cấp, mô hình và mức độ suy luận; công cụ cải thiện lời nhắc trong khung nhập (mặc định `Alt+Shift+E`, hỗ trợ ghi phím tắt tùy chỉnh và khôi phục một chạm, mặc định tắt); tùy chọn ngôn ngữ đích dịch độc lập và lời nhắc dịch tiêu đề thanh bên tùy chỉnh.
@@ -309,6 +309,8 @@ Các tiện ích dưới đây do tác giả cộng đồng duy trì và phát h
 
 - **[agy-supplier-models](https://github.com/holoiallo/agy-supplier-models)** (bởi [`@holoiallo`](https://github.com/holoiallo), [Releases](https://github.com/holoiallo/agy-supplier-models/releases)): Tái sử dụng cấu hình nhà cung cấp tùy chỉnh của Powertools để đưa mô hình bên thứ ba vào bộ chọn mô hình gốc cho hội thoại chính và gọi công cụ.
 - **[agy-colab-panel](https://github.com/cyscjl/agy-colab-panel)** (bởi [`@cyscjl`](https://github.com/cyscjl), [Releases](https://github.com/cyscjl/agy-colab-panel/releases)): Hiển thị số dư CU của Google Colab và mức dùng RAM/GPU ngay trong Antigravity, hỗ trợ giữ kết nối nền và tự động xếp hàng.
+- **[agy-powertools-mods-windows-tray](https://github.com/Arcueid77/agy-powertools-mods-windows-tray)** (bởi [`@Arcueid77`](https://github.com/Arcueid77), [Releases](https://github.com/Arcueid77/agy-powertools-mods-windows-tray/releases)): Tiện ích khay hệ thống tùy chọn cho Windows x64 giúp ẩn các cửa sổ Antigravity đã thu nhỏ vào khay hệ thống và khôi phục khi cần.
+- **[agy-powertools-mods-agent-commander](https://github.com/buguoshixc/agent-commander)** (bởi [`@buguoshixc`](https://github.com/buguoshixc), [Releases](https://github.com/buguoshixc/agent-commander/releases)): Kết nối các agent lập trình ACP/CLI cục bộ (DSH, Qoder Desktop/CLI, OpenCode, Gemini CLI) vào subagent của Powertools và MCP chính thức.
 
 **Phát triển tiện ích đồng hành**: Xem chi tiết tại [Hướng dẫn phát triển plugin đồng hành](COMPANION_PLUGINS.md). Tiện ích mới cần tuân theo quy ước đặt tên thư mục và ID `agy-powertools-mods-<slug>`, cài song song trong `~/.gemini/config/plugins/` mà không sửa tệp của Powertools, gắn thuộc tính `data-agy-ext-root` cho nút DOM gốc được chèn vào và chỉ đọc các biến CSS chủ đề cùng siêu dữ liệu nhà cung cấp dùng chung. Sau khi hoàn tất, bạn có thể mở pull request thêm mục vào `plugins/registry.json` để xuất hiện trong danh mục Cài đặt.
 
@@ -316,69 +318,52 @@ Các tiện ích dưới đây do tác giả cộng đồng duy trì và phát h
 
 ## Lịch sử phiên bản
 
-### v2.19.21
+### v2.20.0
 
-**Sửa lỗi và gia cố ổn định**
-- **macos** Sửa lỗi chuyển nhiều tài khoản và tự khởi động lại trên macOS 15.2 arm64 bằng BSD `ps -axww` và cơ chế double-fork (#432)
-- **ui** Sửa lỗi React #310 do gọi `useId` sau nhánh trả về sớm trong `GeminiSparkleIcon` (#436), tách biểu ngữ nổi khỏi vùng kéo `/onboarding` (#441) và củng cố điểm neo thanh bên để cùng tồn tại với `antigravity-pulse` (#434)
-- **conversations** Sửa tham số vị trí RPC cho `updateConversationAnnotations` và xóa hội thoại (#440), đồng thời trì hoãn chốt bỏ qua tóm tắt tạm để tránh vòng lặp dịch lại (#438 / PR #439)
-- **sidebar** Đồng bộ các dòng phụ `/btw` với chế độ giữ mục đã đọc, xóa từng mục và nút xóa mục đã đọc (#442)
-- **updates** Tự động chuyển sang `releases.atom` không cần token khi kiểm tra cập nhật Beta gặp giới hạn `403 / 429` của GitHub API (#430)
-- **subagents** Giữ nguyên ký tự xuống dòng CRLF / LF cho `edit_file` Direct API trên Windows (#435)
-
-### v2.19.20
-
-**Sửa lỗi và gia cố ổn định**
-- **windows** Gia cố trình cập nhật trên Windows: tách tiến trình nền để đóng ngay cửa sổ `cmd.exe` đen, tránh bị Antigravity 2.38+ `taskkill /T` ngắt nhầm bằng cơ chế double-fork, kiểm tra sớm Node >= 22.13 và tự lùi sang phương án kế tiếp khi lỗi (PR #418)
-- **subagents** Sửa vòng lặp tự đẩy bộ đệm chữ ký và quá tải bộ đệm máy chủ trong hội thoại Swarm dài (>400 tác nhân phụ) (PR #411)
-- **accounts** Tự động cách ly khe thông tin đăng nhập bị lẫn tài khoản sau khi chuyển trễ, chặn xung đột email/JWT và làm rõ nút **Dùng tài khoản hiện tại** (#405)
-- **progress** Xóa trạng thái đang chạy còn sót sau khi khởi động lại và đánh dấu hoàn tất trên đĩa cho các lượt `notify_user` chặn chờ người dùng (#389)
-- **i18n** Cho phép `custom-i18n.json` ghi đè từ điển tiếng Trung tích hợp và tinh chỉnh thuật ngữ Git (`Local Checkout`, `Worktree`, `Diff`) (#409)
-- **overview** Di chuyển các hook `useState` trong `ProjectUsage` lên trước lệnh return sớm để tránh lỗi thứ tự React Hooks (PR #419)
-
-### v2.19.19
+**Tính năng**
+- **stable** Hợp nhất toàn bộ `v2.20.0-beta.1` đến `beta.23` vào bản Stable: tương thích và đồng bộ hạn mức Antigravity 2.39.0, tác nhân phụ Claude Code CLI cục bộ kèm đánh thức tự động gốc (#437), tự động phát hiện ACP bên ngoài và gộp hạn mức theo tài khoản, thanh nhánh Git, xem trước Office ngoại tuyến và HTML cục bộ, trình quản lý CSS đa chủ đề, đồng bộ WebDAV, tối ưu prompt, vạch nhịp hạn mức tuần 7 ngày, đối chiếu biến thể định tuyến, ẩn thông tin tài khoản (PR #433) và danh mục tiện ích đồng hành kèm Agent Commander ACP Bridge (PR #466)
+- **i18n** Thêm công tắc riêng để bản địa hóa giao diện gốc Antigravity, có thể giữ nguyên tiếng Anh mà chỉ dịch Powertools (#470, PR #471)
+- **ui** Thêm tùy chỉnh độ dày viền sáng khung nhập khi đang xử lý (PR #445)
+- **subagents** Kết quả tác nhân phụ bên ngoài nay kèm thông tin mức dùng ngữ cảnh trực tiếp (PR #426)
 
 **Sửa lỗi**
-- **proxy** Sửa lỗi proxy độc lập không cần TUN trên Windows ngừng hoạt động sau khi nâng cấp lên Antigravity v2.38 (#399)
-- **ssh** Sửa lỗi lưu lượng SSH tăng cao liên tục khi phát trực tuyến hội thoại dài và cửa sổ truy vấn hạn mức từ xa bị thiếu (#398, PR #407)
-
-### v2.19.18
-
-**Bản địa hóa và phân biệt menu**
-- Bản địa hóa các mục menu con Fork gốc của Antigravity v2.38 (`Fork in Current Folder`, `Fork in New Git Worktree` và chú giải) trên cả 13 ngôn ngữ giao diện.
-- Gắn nhãn các thao tác phân nhánh riêng của Powertools trong menu chuột phải thanh bên và cuối mỗi phản hồi thành **Fork hội thoại (Powertools)** và **Tạo Branch sang hội thoại mới (Powertools)** để phân biệt với mục Fork gốc, đồng thời cập nhật mô tả trong Cài đặt về khả năng hỗ trợ hội thoại có tác nhân phụ và tự động đánh số tiêu đề nhánh.
-
-**Tài liệu và ghi chú phát hành trong ứng dụng**
-- Bổ sung hỗ trợ ghi chú phát hành tiếng Thái (`docs/README_TH.md`) trong **Cài đặt -> Giới thiệu**, làm mới ảnh chụp màn hình thực tế trên cả 13 hướng dẫn ngôn ngữ, đồng thời bổ sung hướng dẫn Stable và Beta cùng liên kết Hướng dẫn phát triển plugin đồng hành.
-
-### v2.19.17
-
-**Độ tin cậy và sửa lỗi**
-- Thay đổi cách trình cập nhật trong ứng dụng trên Windows khởi chạy tiến trình nền để giảm cảnh báo nhầm từ phần mềm diệt virus (#382, #396).
-- Sửa lỗi gỡ cài đặt trên Windows khi terminal hoặc tiến trình khác đang giữ thư mục plugin: trình gỡ cài đặt nay chuyển ra ngoài thư mục trước, xóa đăng ký trước khi xóa tệp và liệt kê rõ các tệp còn bị khóa.
-- Sửa lỗi **Mở bằng >** trên Windows không phản hồi khi mở VS Code hoặc các trình soạn thảo Electron khác (#394).
-- Thay cơ chế thăm dò định kỳ trong tính năng tự dịch tiêu đề thanh bên bằng bộ kích hoạt theo sự kiện tệp và phiên để khắc phục mức sử dụng CPU cao khi rảnh (#388); bổ sung truyền dữ liệu theo khối và bỏ qua dữ liệu không đổi để bảng thống kê vẫn mượt khi lịch sử rất lớn (#387, PR #386).
-- Khôi phục chú giải khi di chuột trên thanh mục lục hội thoại gốc khi bố cục hẹp hoặc bảng Tổng quan đang mở che mất thẻ xem trước gốc (#390).
-
-**Tính năng và cải tiến**
-- Thêm bộ đếm ngược đặt lại gọn gàng bên dưới mỗi thanh hạn mức trong bộ chuyển tài khoản nhanh ở thanh bên và căn thời gian cập nhật của tài khoản ngoại tuyến ngang hàng email (#393); thêm tùy chọn **Ẩn hạn mức Claude / GPT** cùng nút biểu tượng nhanh để chế độ nhiều tài khoản hiển thị song song hạn mức Gemini 5 giờ và tuần.
+- **perf** Giảm tải dịch giao diện khi phản hồi đang truyền và tạm dừng theo dõi nền khi giao diện gốc để tiếng Anh (#452)
+- **update** Sửa lỗi cập nhật Windows với đường dẫn người dùng không phải ASCII (#454, PR #456) và tự thử lại khi tệp sao lưu tạm thời bị khóa (#461)
+- **subagents** Tự động phục hồi khi mô hình suy luận chạm giới hạn độ dài trong lúc nén ngữ cảnh (#472, PR #473)
+- **sidebar** Giữ đúng thứ tự nhóm đang chạy và sửa lỗi mất mục khi bật giữ mục đã đọc (PR #450)
+- **ui** Căn chỉnh thẻ `[Tab]` và nút làm mới (PR #451), đồng bộ cỡ chữ dòng mô hình thực tế và cải thiện khớp Markdown cho dự đoán ý định (#458)
+- **sidecar** Thêm dấu thời gian vào nhật ký trạng thái (#453), bỏ qua sửa trình khởi chạy khi đã tắt và bổ sung cảnh báo FAQ cho tự động chuyển tài khoản (#444)
+- **ssh** Kéo dài thời gian chờ sau lỗi xác thực SSH lên 5 phút kèm hướng dẫn cấu hình khóa rõ hơn (#463)
 
 <details>
-<summary>Các bản Stable trước đó (v2.19.0 - v2.19.16)</summary>
+<summary>Lịch sử Beta v2.20.0 (v2.20.0-beta.1 - v2.20.0-beta.23)</summary>
 
-- **v2.19.16**: Tắt mặc định báo cáo giai đoạn, tìm kiếm song song và giới hạn ngữ cảnh cho lần cài mới; thêm xuất Markdown (#282, PR #363) và sao chép đường dẫn (#361); bổ sung bản dịch 13 ngôn ngữ v2.37/v2.38 và sửa lỗi nâng cấp liên kết mềm (#336, PR #343, #367, #373).
-- **v2.19.15**: Thích ứng với thay đổi bố cục thanh bên Antigravity v2.38.0 (#338, #341, #360), thêm nút khôi phục Sidecar (#351), sửa lỗi thêm tài khoản trên Windows (#369), cắt ngắn nhật ký gọi công cụ (#325), chồng lấp dự đoán ý định (#366) và sửa tại chỗ khi đang xử lý (#326); bản địa hóa lời chào trang chủ 13 ngôn ngữ (PR #333), sửa lỗi chủ đề và tương thích GitLens (PR #328, #330, #339).
-- **v2.19.12 - v2.19.14**: Cải thiện cô lập tiến trình cập nhật nóng trên Windows kèm tự động hoàn tác (#319); chuyển truy vấn chứng thực Windows khỏi luồng chính (#318) và giảm lưu lượng đồng bộ SSH khi rảnh (#324); gia cố xác minh tài khoản đang hoạt động, trì hoãn chuyển tài khoản trên macOS và cảnh báo lệch chứng thực (PR #296, #300); thêm phát hiện đứt luồng chỉ đọc và thông báo im lặng 90 giây (#297); sửa lỗi cắt xén cửa sổ nổi trên Linux X11 (PR #236); thêm huy hiệu hạn mức Codex tùy chọn trong Tổng quan (#316) và menu chuột phải gốc cho nhóm theo dõi thanh bên (PR #302).
-- **v2.19.9 - v2.19.11**: Giữ nguyên mục lục hội thoại gốc trên cửa sổ hẹp (#280); thêm mức tốc độ Codex cho tác nhân phụ bên ngoài (PR #295); mở rộng cửa sổ bật lên ngữ cảnh và tốc độ ở khung nhập (#264), thêm lọc chéo và liên kết đi sâu ở Tổng quan (#275); cải thiện định tuyến proxy và kiểm tra tệp cập nhật (#283, #291).
-- **v2.19.6 - v2.19.8**: Thêm chuyển đổi văn bản dán từ bảng tạm cỡ lớn 1-32 MiB (PR #265); thêm chọn nhóm hạn mức kích hoạt tự chuyển tài khoản (#250); thêm cột Avg TTFT trong Tổng quan (PR #234) và tùy chọn nhóm hạn mức dùng chung (#237); cải thiện hiệu năng với lịch sử lớn và theo dõi `/btw` nền.
-- **v2.19.3 - v2.19.5**: Bổ sung tiếng Thái là ngôn ngữ giao diện thứ 13 và mở rộng tỷ giá trực tiếp lên 16 loại tiền tệ toàn cầu (PR #232); siết chặt chính sách thăm dò hạn mức nền (#231); sửa cài đặt dưới PowerShell ConstrainedLanguage và xác minh cập nhật trên Windows (#210, PR #213); cải thiện khởi chạy tác nhân phụ bất đồng bộ và theo dõi mô hình chưa định giá (#182, #183).
-- **v2.19.0 - v2.19.2**: Thêm chuyển kênh Stable/Beta, trình sửa CSS tùy chỉnh (#184), tự động dịch tiêu đề (PR #175), phân bổ mức dùng theo dự án, hỗ trợ nhiều tài khoản qua SSH trên Linux (#170), nhóm theo dõi hội thoại đang chạy ở thanh bên và lối tắt mở trực tiếp trên Windows (#168).
+- **v2.20.0-beta.22 - beta.23**: Tương thích và hạn mức Antigravity 2.39.0, dịch màn hình khởi đầu 13 ngôn ngữ (#443), tùy chọn ẩn nút giọng nói (#447) và sửa dịch tiêu đề đoạn chat ghim mới (#420, #449).
+- **v2.20.0-beta.20 - beta.21**: Đánh thức gốc cho tác nhân phụ (#437), khóa mô hình (#422), hợp nhất phát hiện ACP bên ngoài, chế độ ẩn riêng tư (PR #433), dự phòng kiểm tra cập nhật (#430) và tối ưu hiệu năng/macOS (#427, #432, #442).
+- **v2.20.0-beta.16 - beta.19**: Giới hạn ngữ cảnh theo phiên (#417), giao thức bộ điều hợp (#406), thống kê Orca ACP (PR #413), đối chiếu biến thể định tuyến (#392, PR #402), nút làm mới gợi ý (PR #404) và cải thiện cập nhật Windows, proxy, thanh bên, SSH (#398, #399, #416, PR #418).
+- **v2.20.0-beta.15**: Chuyển trình cập nhật Windows sang tập lệnh batch tĩnh giảm cảnh báo nhầm từ phần mềm diệt virus (#382, #396); sửa gỡ cài đặt khi thư mục bị khóa và **Mở bằng** (#394); giảm CPU nhàn rỗi khi dịch tiêu đề (#388), truyền dữ liệu theo khối (#387), khôi phục chú giải dàn ý (#390), thêm đếm ngược chuyển nhanh, ẩn hạn mức Claude / GPT (#393) và theo dõi biến thể định tuyến ở 13 ngôn ngữ (PR #391).
+- **v2.20.0-beta.14**: Tắt mặc định báo cáo giai đoạn, tìm kiếm song song và giới hạn ngữ cảnh cho lần cài mới; thêm Claude Code CLI cục bộ (PR #372), thanh nhánh Git (PR #380), thống kê T3 Code ACP (PR #335), ảnh chụp hạn mức ngoại tuyến (#375), danh mục tiện ích đồng hành và xuất Markdown (#336, PR #343, #367, #373).
+- **v2.20.0-beta.13**: Thêm đồng bộ WebDAV giai đoạn 1 cho cài đặt không chứa bí mật, chủ đề, từ điển và ghi chú tài khoản (PR #331), bộ chọn mô hình và mức độ suy luận nhiều cột thống nhất, tùy chọn theo dõi mô hình kiểm tra an toàn (#332), lời nhắc dịch tiêu đề tùy chỉnh (PR #329) và lời chào trang chủ 13 ngôn ngữ (PR #333); thích ứng với bố cục thanh bên Antigravity v2.38.0 và thêm nút khôi phục Sidecar (#338, #341, #351, #360).
+- **v2.20.0-beta.12**: Cải thiện cô lập tiến trình cập nhật nóng trên Windows kèm tự động hoàn tác khi gián đoạn (#319); chuyển truy vấn chứng thực Windows khỏi luồng chính (#318); giảm lưu lượng đồng bộ SSH khi rảnh (#324); thêm huy hiệu hạn mức Codex cục bộ tùy chọn trong Tổng quan (#316); cập nhật nhóm theo dõi ở thanh bên với cỡ chữ gốc, giữ mục đã đọc và dòng con `/btw` (#315, #317, #321); thêm mẫu chủ đề CSS `pixel-mascots` tích hợp (#322).
+- **v2.20.0-beta.11**: Gia cố xác minh tài khoản đang hoạt động và trì hoãn chuyển tài khoản trên macOS tới khi thoát ứng dụng (PR #300); nối nhóm theo dõi thanh bên vào menu chuột phải gốc (PR #302); thêm tham số ảnh và chế độ tạm thời cho tác nhân phụ Codex (#307); cải thiện dự đoán ở hội thoại dài (#306) và dịch tiêu đề (#304).
+- **v2.20.0-beta.10**: Sửa lỗi lệch màu chế độ tối trong các chủ đề CSS tích hợp (#298); đồng bộ chế độ nhiều tài khoản với email đăng nhập thực tế kèm cảnh báo lệch chứng thực (PR #296); thêm phát hiện đứt luồng chỉ đọc và thông báo im lặng 90 giây (#297); sửa lỗi cắt xén cửa sổ nổi không viền trên Linux X11 (PR #236).
+- **v2.20.0-beta.9**: Thêm vạch mốc nhịp độ hạn mức tuần 7 ngày cục bộ (#285); thêm xuất phiên Markdown một chạm (#282); thêm phím tắt tùy chỉnh cho cải thiện lời nhắc (#292); thêm mức tốc độ Codex (PR #295); giữ nguyên mục lục hội thoại gốc trên cửa sổ hẹp (#280).
+- **v2.20.0-beta.8**: Mở rộng cửa sổ bật lên ngữ cảnh và tốc độ ở khung nhập với danh mục con thu gọn được, phân vị TTFT và tóm tắt thử lại (#264); thêm lọc chéo ở Tổng quan, liên kết đi sâu và thẻ phân bổ đặt cạnh nhau (#275).
+- **v2.20.0-beta.7**: Tách dịch tóm tắt hoạt động thành công tắc riêng (#271); gia cố bộ nhớ đệm dịch và xem nguyên bản khi di chuột (#266 - #270); cải thiện nhóm kết nối proxy, xử lý dán bảng tạm cỡ lớn (1-32 MiB, PR #265), ghi bộ nhớ đệm thống kê và theo dõi `/btw` nền.
+- **v2.20.0-beta.6**: Sửa lỗi nhận diện nhầm SSH từ xa trên cửa sổ cục bộ trong Xem trước Office, xem trước HTML và cải thiện lời nhắc (PR #251); thêm chọn nhóm hạn mức kích hoạt tự chuyển tài khoản (#250); thêm đường nền toàn chu vi cho quầng hạn mức khung nhập (#254).
+- **v2.20.0-beta.5**: Cải thiện hiệu năng Xem trước Office với bảng tính và tài liệu lớn (#245); bổ sung phân tích nhật ký gia tăng, phân vị TTFT và tùy chọn nhóm hạn mức dùng chung cho đồng bộ đa thiết bị (#234, #237, PR #239).
+- **v2.20.0-beta.4**: Nâng cấp chọn mô hình tác nhân phụ thành bộ chọn suy luận 3 cột (#228); thêm xem trước HTML cục bộ trong trình duyệt tích hợp (#233), đường xu hướng tỷ lệ trúng cache (PR #230), ngôn ngữ đích dịch riêng (PR #221) và giới hạn FPS hiệu ứng trên macOS (PR #226).
+- **v2.20.0-beta.3**: Tự chuyển tệp cục bộ lớn hơn 20 MB khi dán thành tham chiếu gốc (PR #211); thêm tự mở rộng khối suy nghĩ, tự thu gọn thẻ công cụ MCP (#218) và tiền tố ngày tạo trên tiêu đề thanh bên (PR #216).
+- **v2.20.0-beta.2**: Gắn nhãn nguồn sử dụng `App` và `CLI` (#208); thêm nhập mã OAuth thủ công dự phòng khi đăng nhập tài khoản (#195); thêm cải thiện lời nhắc khung nhập (PR #196) và xem trước Office ngoại tuyến (PR #164).
+- **v2.20.0-beta.1**: Ra mắt trình quản lý CSS tùy chỉnh nhiều chủ đề với các mẫu Default, Warm paper và Morandi mineral, tệp riêng từng chủ đề và khôi phục mẫu.
 
 </details>
 
 <details>
-<summary>Các phiên bản lịch sử (v2.10.0 - v2.18.0)</summary>
+<summary>Các bản Stable trước đó (v2.10.0 - v2.19.5)</summary>
 
+- **v2.19.3 - v2.19.5**: Bổ sung tiếng Thái là ngôn ngữ giao diện thứ 13 và mở rộng tỷ giá trực tiếp lên 16 loại tiền tệ toàn cầu (PR #232); siết chặt chính sách thăm dò hạn mức nền (#231); sửa cài đặt dưới PowerShell ConstrainedLanguage và xác minh cập nhật trên Windows (#210, PR #213); cải thiện khởi chạy tác nhân phụ bất đồng bộ và theo dõi mô hình chưa định giá (#182, #183).
+- **v2.19.0 - v2.19.2**: Thêm chuyển kênh Stable/Beta, trình sửa CSS tùy chỉnh (#184), tự động dịch tiêu đề (PR #175), phân bổ mức dùng theo dự án, hỗ trợ nhiều tài khoản qua SSH trên Linux (#170), nhóm theo dõi hội thoại đang chạy ở thanh bên và lối tắt mở trực tiếp trên Windows (#168).
 - **v2.18.0**: Ra mắt tác nhân phụ bên ngoài (Powertools) giao tác vụ kho mã cục bộ qua MCP cho OpenAI Codex cục bộ hoặc nhà cung cấp tùy chỉnh với khung gắn cố định và không gian làm việc toàn màn hình.
 - **v2.17.0 - v2.17.3**: Thêm dịch quá trình suy nghĩ, dự đoán ý định khung nhập, nhà cung cấp tùy chỉnh 4 giao thức, đồng bộ mức sử dụng đa thiết bị, tự phát hiện proxy cục bộ, đính kèm `.txt` khi dán văn bản dài, chỉ báo hạn mức vòng kép, quả cầu tiến độ 3D và hạch toán nén ngữ cảnh.
 - **v2.15.0 - v2.16.14**: Sắp xếp lại Cài đặt thành các tab tìm kiếm được; gộp mức dùng `agy` CLI; thêm viền sáng khung nhập và thanh bên, tổng quan nhanh trên thanh tiêu đề, tìm kiếm toàn văn trong hộp tìm kiếm gốc, menu **Mở bằng >** động và 9 ngôn ngữ giao diện bổ sung.
