@@ -3420,16 +3420,47 @@ test('home copy is localized in all supported languages and preserves names, pro
     }
   });
   vm.runInContext(readFileSync('lib/native-i18n.js', 'utf8'), ctx);
+  const homeTraditional = [
+    [suggestions[0], '每天早上為我彙總會議安排'],
+    [suggestions[1], '幫我補上最近的會議紀要'],
+    [suggestions[2], '把文檔轉成幻燈片'],
+    [suggestions[3], '忽略此建議'],
+    ['Build me a web app', '幫我構建一個 Web 應用'],
+    ['Add a Gemini feature to my app', '為我的應用新增 Gemini 功能'],
+    ['Bring over my setup from other Agentic Developer Tools', '從其他 AI 開發工具導入配置'],
+    ['Check a BigQuery table for anomalies', '檢查 BigQuery 資料表中的異常'],
+    ['Build a dashboard from my sheet', '根據表格構建資料看板'],
+    ['Analyze user trends and retention cohorts', '分析使用者趨勢與留存隊列'],
+    ['Query research databases for recent papers on a topic', '檢索科研資料庫獲取該主題最新論文'],
+    ['Explore the proteins behind our 24-hour body clock.', '探索調控人體 24 小時生物鐘的蛋白質。'],
+    ['Predict the functional impact of a genomic variant', '預測基因組變異的功能影響'],
+    ['Explore the synthesis of aspirin.', '探索阿司匹林的合成路線。'],
+    ['Build a page from my Figma design', '根據 Figma 設計稿構建頁面'],
+    ['Turn a screenshot into a web page', '把截圖轉換成網頁'],
+    ['Write a design brief from my research', '根據調研內容撰寫設計簡報'],
+    ['Set up my environment', '配置我的開發環境'],
+    ['Welcome back. Where should we pick up?', '歡迎回來。要從哪裡繼續？'],
+    ["Good to see you. What's next?", '很高興見到你。接下來做什麼？'],
+    ['Hey there, what should we build today?', '嗨，今天打算構建點什麼？'],
+    ['Good to see you', '很高興見到你'],
+    [greeting, `歡迎回來，${username}。要從哪裡繼續？`],
+    [`Good to see you, ${username}. What's next?`, `很高興見到你，${username}。接下來做什麼？`],
+    [`Hey ${username}, what should we build today?`, `嗨，${username}，今天打算構建點什麼？`],
+    [`Good to see you, ${username}!`, `很高興見到你，${username}`]
+  ];
+  for (const [source, expected] of homeTraditional) {
+    assert.equal(ctx.__agyI18n.t(source, 'zh-TW'), expected, source);
+  }
   assert.equal(SUPPORTED_LANGUAGES.length, 13);
   assert.equal(SUPPORTED_LANGUAGES.map(getLocalePack).filter(Boolean).length, 10);
   for (const language of SUPPORTED_LANGUAGES) {
     const pack = getLocalePack(language);
     ctx.__agyLocalePack = pack;
     ctx.__agyLocalization.apply(language, false, true);
-    const labels = pack ? suggestions.map(key => pack.entries[key]) : language === 'zh-TW' ? simplified.map(toZhTw) : simplified;
+    const labels = pack ? suggestions.map(key => pack.entries[key]) : language === 'zh-TW' ? homeTraditional.slice(0, 4).map(([, label]) => label) : simplified;
     assert.ok(labels.every(label => typeof label === 'string' && label.length > 0), language);
     const template = '欢迎回来，$1。要从哪里继续？';
-    const expected = pack?.homeGreeting ?? (language === 'zh-TW' ? toZhTw(template) : template);
+    const expected = pack?.homeGreeting ?? (language === 'zh-TW' ? '歡迎回來，$1。要從哪裡繼續？' : template);
     assert.equal(heading.nodeValue, language === 'en' ? greeting : expected.replace('$1', () => username), language);
     assert.deepEqual(suggestionNodes.map(node => node.nodeValue), language === 'en' ? originals.slice(1,5) : labels, language);
     assert.equal(dismiss.getAttribute('title'), language === 'en' ? 'DISMISS SUGGESTION' : labels[3], language);
@@ -4108,6 +4139,33 @@ test('Issue #452: native-i18n pauses MutationObserver when host UI is English an
   assert.equal(uiTextNode.nodeValue, 'Settings');
 });
 
+test('Issue #479: follow-up permission copy is available in all 13 languages', () => {
+  const ctx = vm.createContext({
+    document: { nodeType: 9, body: null, createTreeWalker: () => ({ nextNode: () => null }), querySelectorAll: () => [] },
+    localStorage: { getItem: () => 'en', setItem() {} },
+    NodeFilter: { SHOW_TEXT: 4 },
+    MutationObserver: class { observe() {} disconnect() {} },
+    __agyInitialSettings: { enabled: true, language: 'en' },
+    __agyToZhTw: toZhTw
+  });
+  vm.runInContext(readFileSync('lib/native-i18n.js', 'utf8'), ctx);
+  for (const lang of SUPPORTED_LANGUAGES) {
+    ctx.__agyLocalePack = getLocalePack(lang);
+    for (const [zh, tw, en] of [
+      ['下条消息生效', '下條訊息生效', 'Applies on next message'],
+      ['超出设置中的权限上限', '超出設定中的權限上限', 'Above the permission limit in Settings'],
+      ['工作区权限无效', '工作區權限無效', 'Invalid workspace permission']
+    ]) {
+      const actual = ctx.__agyI18n.uiText(zh, en, lang);
+      const expected = ({ en, 'zh-CN': zh, 'zh-TW': tw })[lang] ?? getLocalePack(lang)?.uiEntries?.[en];
+      assert.ok(expected, `${lang}: ${en}`);
+      assert.equal(actual, expected);
+      assert.doesNotMatch(actual, /[\u00b7\u2022\u2027\u30fb]/u);
+    }
+  }
+  ctx.__agyLocalization.dispose();
+});
+
 test('Issue #444: autoSwitchAccount FAQ risk warning covers all 13 languages without forbidden dots', () => {
   const source = readFileSync('lib/native-i18n.js', 'utf8');
   const ctx = vm.createContext({
@@ -4133,4 +4191,168 @@ test('Issue #444: autoSwitchAccount FAQ risk warning covers all 13 languages wit
     else assert.notEqual(out, warnEn, `${lang}: missing translation for autoSwitch warning`);
   }
   ctx.__agyLocalization.dispose();
+});
+
+test('Antigravity 2.39+ Electron native OS context menu hook localizes link and composer menus, respects localizeHostUi=false, and restores on dispose', async t => {
+  const { nativeSource } = await import('../lib/native-host.mjs');
+  const bootSrc = nativeSource('https://127.0.0.1:10524', []);
+  assert.ok(
+    /(?:resolved\.)?names\.nativeContextMenu/.test(bootSrc),
+    'nativeSource must include nativeContextMenu in installScopeHooks hookVars'
+  );
+
+  // 1. Verify native-bindings.js discovers the 2.39 showContextMenu closure funnel
+  const bindingsSrc = readFileSync(new URL('../lib/native-bindings.js', import.meta.url), 'utf8');
+  assert.ok(bindingsSrc.includes("findOptional('nativeContextMenu'"), 'native-bindings must discover nativeContextMenu');
+
+  // 2. Verify native-ui.js localizes nested OS menu items via __agyScopeHooks and restores on dispose
+  const i18nSrc = readFileSync(new URL('../lib/native-i18n.js', import.meta.url), 'utf8');
+  const uiSrc = readFileSync(new URL('../lib/native-ui.js', import.meta.url), 'utf8');
+  let lastDispatchedItems = null;
+  let lastReceiver;
+  const nativeResult = {};
+  const origTrb = function trb(a, b) {
+    lastDispatchedItems = a;
+    lastReceiver = this;
+    b?.();
+    return nativeResult;
+  };
+  const hostSettings = { enabled: true, language: 'zh-CN', localizeHostUi: true };
+  const document = {
+    nodeType: 9,
+    head: { append() {}, appendChild() {} },
+    body: { append() {}, appendChild() {} },
+    documentElement: { setAttribute() {}, removeAttribute() {}, toggleAttribute() {}, style: { setProperty() {}, removeProperty() {} } },
+    createElement: tag => ({ tagName: tag.toUpperCase(), dataset: {}, style: {}, setAttribute() {}, removeAttribute() {}, remove() {} }),
+    createTreeWalker: () => ({ nextNode: () => null }),
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener() {},
+    removeEventListener() {},
+    hasFocus: () => true
+  };
+  const ctx = vm.createContext({
+    console, setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {},
+    AbortController, URL, URLSearchParams, queueMicrotask,
+    NodeFilter: { SHOW_TEXT: 4, SHOW_ELEMENT: 1, FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3 },
+    MutationObserver: class { observe() {} disconnect() {} },
+    navigator: { clipboard: { writeText: async () => {} } },
+    window: { innerWidth: 1280, innerHeight: 800, addEventListener() {}, removeEventListener() {}, getComputedStyle: () => ({}) },
+    location: { origin: 'https://127.0.0.1:10524', pathname: '/' },
+    document,
+    __agyInitialSettings: { ...hostSettings },
+    __agyScopeHooks: { trb: origTrb },
+    __agyNativeBindings: { names: { nativeContextMenu: 'trb' } },
+    React: {
+      createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+      Fragment: 'fragment',
+      useState: init => [typeof init === 'function' ? init() : init, () => {}],
+      useEffect() {},
+      useLayoutEffect() {},
+      useRef: init => ({ current: init }),
+      useSyncExternalStore: (_, get) => get()
+    },
+    ReactDOM: { createRoot: () => ({ render() {}, unmount() {} }) },
+    HC: () => null, IC: () => null, JC: () => null, KC: () => null, GC: () => null, dq: () => null,
+    __agyNativeAdapter: {
+      version: '2.20.0-beta.23', active: true, wrap: el => el, installPage: () => true,
+      capabilities: () => ({}), unreadConversations: () => [], runningConversations: () => [], dispose() {}
+    },
+    __agyPowertoolsHost: raw => {
+      const req = JSON.parse(raw);
+      queueMicrotask(() => ctx.__agyPowertoolsReceive?.(req.id, req.method === 'settings.get'
+        ? { ...hostSettings }
+        : { ok: true, settings: { ...hostSettings } }));
+    }
+  });
+  vm.runInContext(i18nSrc, ctx);
+  vm.runInContext(uiSrc, ctx);
+  await new Promise(r => setTimeout(r, 15));
+
+  assert.notEqual(ctx.__agyScopeHooks.trb, origTrb, 'trb hook must be installed');
+
+  const linkMenuInput = [
+    {
+      id: 'link-context-menu-open-in',
+      type: 'submenu',
+      label: 'Open In',
+      items: [
+        { id: 'ext', label: 'External Browser (Default)' },
+        { id: 'builtin', label: 'Built-in Browser' },
+        { type: 'separator' },
+        { id: 'settings', label: 'Settings' }
+      ]
+    },
+    { id: 'copy-link', label: 'Copy Link' },
+    { label: 'Settings', submenu: [{ label: 'Copy' }], subItems: [{ label: 'Paste' }] }
+  ];
+  ctx.__agyScopeHooks.trb(linkMenuInput);
+  assert.equal(lastDispatchedItems[0].label, '打开方式');
+  assert.equal(lastDispatchedItems[0].items[0].label, '外部浏览器（默认）');
+  assert.equal(lastDispatchedItems[0].items[1].label, '内置浏览器');
+  assert.equal(lastDispatchedItems[0].items[3].label, '设置');
+  assert.equal(lastDispatchedItems[1].label, '复制链接');
+  assert.equal(lastDispatchedItems[2].submenu[0].label, '复制');
+  assert.equal(lastDispatchedItems[2].subItems[0].label, '粘贴');
+  assert.equal(linkMenuInput[2].subItems[0].label, 'Paste');
+  assert.equal(linkMenuInput[0].label, 'Open In', 'caller input array must not be mutated in place');
+
+  const editMenuInput = [
+    { id: 'cut', label: 'Cut' },
+    { id: 'copy', label: 'Copy' },
+    { id: 'paste', label: 'Paste' },
+    { id: 'select-all', label: 'Select All' }
+  ];
+  ctx.__agyScopeHooks.trb(editMenuInput);
+  assert.deepEqual(lastDispatchedItems.map(i => i.label), ['剪切', '复制', '粘贴', '全选']);
+
+  await t.test('forwards the original menu if a nested descriptor or custom dictionary throws', () => {
+    const unexpectedDescriptor = { get label() { throw new Error('Unreadable descriptor'); } };
+    const nested = [{ label: 'Open In', subItems: [{ label: 'Copy' }, unexpectedDescriptor] }];
+    const receiver = {};
+    let callbacks = 0;
+    assert.equal(ctx.__agyScopeHooks.trb.call(receiver, nested, () => { callbacks++; }), nativeResult);
+    assert.equal(lastDispatchedItems, nested);
+    assert.equal(lastDispatchedItems[0].subItems[0].label, 'Copy');
+    assert.equal(lastReceiver, receiver);
+    assert.equal(callbacks, 1);
+
+    ctx.__agyCustomI18n = ['invalid dictionary entry'];
+    try {
+      ctx.__agyScopeHooks.trb(editMenuInput);
+      assert.equal(lastDispatchedItems, editMenuInput);
+    } finally {
+      delete ctx.__agyCustomI18n;
+    }
+    ctx.__agyScopeHooks.trb(editMenuInput);
+    assert.equal(lastDispatchedItems[0].label, '剪切');
+    assert.throws(() => ctx.__agyScopeHooks.trb(editMenuInput, () => {
+      throw new Error('Native handler failure');
+    }), /Native handler failure/);
+  });
+
+  await t.test('caps recursive translation and passes deeper menu items through by identity', () => {
+    const cyclic = [{ label: 'Copy' }];
+    cyclic[0].items = cyclic;
+    ctx.__agyScopeHooks.trb(cyclic);
+
+    let current = lastDispatchedItems;
+    for (let depth = 0; depth <= 8; depth++) {
+      assert.equal(current[0].label, '复制', `depth ${depth}`);
+      current = current[0].items;
+    }
+    assert.equal(current, cyclic);
+    assert.equal(current[0].label, 'Copy');
+  });
+
+  // Respect localizeHostUi = false
+  hostSettings.localizeHostUi = false;
+  await ctx.__agyPowertools.syncSettings({ localizeHostUi: false });
+  ctx.__agyScopeHooks.trb(editMenuInput);
+  assert.deepEqual(lastDispatchedItems.map(i => i.label), ['Cut', 'Copy', 'Paste', 'Select All']);
+
+  // Restore original function on dispose
+  ctx.__agyPowertools.dispose();
+  assert.equal(ctx.__agyScopeHooks.trb, origTrb, 'dispose must restore original trb hook');
 });

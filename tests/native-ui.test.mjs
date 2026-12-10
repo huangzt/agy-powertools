@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import vm from 'node:vm';
 import { resolveCurrentAccount } from '../lib/account-helpers.mjs';
 import { getLocalePack } from '../lib/locales/index.mjs';
 import { toZhTw } from '../lib/zh-tw.mjs';
 import { findComposerPasteTarget } from '../lib/native-composer-drop.mjs';
-import { sendHostReply } from '../lib/native-host.mjs';
+import { nativeSource, sendHostReply } from '../lib/native-host.mjs';
 
 const source = readFileSync(new URL('../lib/native-ui.js', import.meta.url), 'utf8');
 
@@ -64,6 +66,62 @@ test('already-loaded injection initializes without waiting and disposes cleanly'
   assert.equal(p.context.__agyPowertools, undefined);
   assert.equal(p.document.documentElement.hasAttribute('data-agy-keep-outline'), false);
   assert.ok(p.nodes.every(n => !n.isConnected));
+});
+
+test('closed-scope boot finishes with runtime diagnostics for failed required hooks', async t => {
+  const origin = 'https://127.0.0.1:5039';
+  const dataDir = mkdtempSync(join(tmpdir(), 'agy-scope-health-'));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const bundle = {
+    bundleHash: 'test-bundle', dashboard: 'function modelIdentity() {}',
+    bindings: `globalThis.__agyResolveNativeBindings = () => {
+      if (!globalThis.bindingsReady) throw new Error('Antigravity compatibility: bindings missing');
+      return { bindings: { HC() {} }, names: globalThis.testHookNames };
+    };`,
+    scripts: source
+  };
+  const actualSource = nativeSource(origin, [], { dataDir, bundle });
+  const start = actualSource.slice(0, actualSource.indexOf('(()=>{function modelIdentity() {}'));
+  const boot = start + actualSource.slice(actualSource.indexOf(bundle.bindings));
+
+  const required = { resolve: 'a', segment: 'b', menu: 'c' };
+  const fixtures = [
+    { reply: { ok: true, hooked: ['a'], reused: ['b'], failed: ['c'] }, failure: { failed: ['menu'], reason: 'partial_install' } },
+    { reply: { ok: false, hooked: [], reused: [], failed: ['a', 'b', 'c'], reason: 'pause_timeout' }, failure: { failed: Object.keys(required), reason: 'pause_timeout' } },
+    { reply: { ok: true, hooked: [], reused: [] }, failure: { failed: Object.keys(required), reason: 'partial_install' } },
+    { reply: { error: 'Debugger unavailable' }, failure: { failed: Object.keys(required), reason: 'Debugger unavailable' } },
+    { names: { ...required, sidebarItems: 'd' }, reply: { ok: true, hooked: ['a', 'b'], reused: ['c'], failed: ['d'] } },
+    { reply: { ok: true, hooked: ['a', 'c'], reused: ['b'], failed: [] } },
+    { names: { sidebarItems: 'd' }, reply: { error: 'optional hook unavailable' } },
+    { direct: true }
+  ];
+  for (const { reply, failure, names = required, direct } of fixtures) {
+    const p = page(true);
+    const calls = [];
+    p.context.window = p.context;
+    p.context.top = p.context;
+    p.context.location.origin = origin;
+    p.context.createFileRoute = () => {};
+    p.context.testHookNames = names;
+    p.context.bindingsReady = Boolean(direct);
+    p.context.__agyPowertoolsHost = raw => {
+      const req = JSON.parse(raw);
+      calls.push(req);
+      if (req.method === 'native.bridgeScope') p.context.bindingsReady = true;
+      queueMicrotask(() => p.context.__agyPowertoolsReceive(req.id, req.method === 'native.installScopeHooks' ? reply : {}));
+    };
+    vm.runInContext(boot, p.context);
+    await new Promise(resolve => setImmediate(resolve));
+    const runtime = p.context.__agyPowertools;
+    assert.equal(runtime.status.renderHealthy, true);
+    assert.equal(runtime.status.healthy, !failure);
+    assert.deepEqual(runtime.status.scopeHookFailure && JSON.parse(JSON.stringify(runtime.status.scopeHookFailure)), failure);
+    assert.equal(p.context.__agyNativeBootPending, undefined);
+    assert.deepEqual(calls.find(req => req.method === 'native.installScopeHooks')?.names, direct ? undefined : Object.values(names));
+    vm.runInContext(boot, p.context);
+    assert.equal(p.context.__agyPowertools, runtime);
+    runtime.dispose();
+  }
 });
 
 function fontPage(initial = {}) {
@@ -1183,6 +1241,107 @@ async function quotaRefreshHarness(t, settings = {}) {
     setQuota: fraction => { remainingFraction = fraction; },
     startSwitch: async manual => { pendingSwitch = true; manualSwitch = manual; await env.loadAccounts(); }
   };
+}
+
+test('empty cloud quota replies preserve the live snapshot and never announce a refresh', async t => {
+  for (const multiAccount of [false, true]) {
+    const fixture = await quotaBoundaryPage(t, multiAccount);
+    const { adapter, env, calls, toasts, advance } = fixture;
+    const live = { groups: [{ displayName: 'Live Gemini quota', buckets: [{ bucketId: 'gemini-5h', remainingFraction: 0.9 }] }] };
+    let reply = { response: live };
+    const forceCalls = [];
+    adapter.cloudCodeService = () => ({ retrieveUserQuotaSummary: async force => { forceCalls.push(force); return reply; } });
+    await env.refreshAccountQuotas('acct-a');
+    const liveAt = env.accountFetchedAt();
+    assert.ok(liveAt);
+    assert.equal(env.account(), live);
+    assert.equal(toasts.at(-1)?.message, '当前账号实时额度已刷新');
+
+    calls.length = 0;
+    toasts.length = 0;
+    for (const emptyReply of [undefined, { response: null }]) {
+      advance(31000);
+      reply = emptyReply;
+      await assert.rejects(env.refreshAccountQuotas('acct-a'), /暂无可用额度数据/);
+      assert.equal(env.account(), live);
+      assert.equal(env.accountFetchedAt(), liveAt);
+    }
+    assert.deepEqual(forceCalls, [true, true, true]);
+    assert.ok(calls.every(req => req.method !== 'accounts.syncActive' && req.method !== 'quota.observe'));
+    assert.deepEqual(toasts, []);
+  }
+});
+
+test('Redux quota fallback uses the cache timestamp for display and never syncs or announces fresh quota', async t => {
+  const { adapter, env, calls, toasts, advance, refreshPassive } = await quotaBoundaryPage(t, true);
+  const cached = { groups: [{ displayName: 'Cached Gemini quota', buckets: [{ bucketId: 'gemini-5h', remainingFraction: 0 }] }] };
+  const cachedAt = 1_795_500_000_000;
+  let entry = { data: cached, fulfilledTimeStamp: cachedAt, status: 'fulfilled' };
+  adapter.store = () => ({ getState: () => ({ modelQuotaApi: { queries: { all: entry } } }) });
+  await refreshPassive();
+  assert.equal(env.account(), cached);
+  assert.equal(env.accountFetchedAt(), cachedAt);
+  await assert.rejects(env.refreshAccountQuotas('acct-a'), /live quota service is unavailable/);
+  assert.equal((await env.refreshAccountQuotas('acct-a')).synced, false, 'manual cooldown still cannot turn a cache hit into a live refresh');
+
+  const failed = { ...cached, readFailed: true };
+  for (const failedEntry of [{ data: failed }, { data: cached, status: 'rejected' }]) {
+    advance(31000);
+    entry = { ...failedEntry, fulfilledTimeStamp: cachedAt + 1000 };
+    await refreshPassive();
+    await assert.rejects(env.refreshAccountQuotas('acct-a'), /quota cache read failed/);
+    assert.equal(env.account(), cached);
+    assert.equal(env.accountFetchedAt(), cachedAt);
+  }
+  assert.ok(calls.every(req => !['accounts.syncActive', 'quota.observe', 'accounts.autoSwitchCandidate'].includes(req.method)));
+  assert.deepEqual(toasts, []);
+
+  advance(31000);
+  const live = { groups: [{ displayName: 'Live Gemini quota', buckets: [{ bucketId: 'gemini-5h', remainingFraction: 0.7 }] }] };
+  adapter.cloudCodeService = () => ({ retrieveUserQuotaSummary: async () => ({ response: live }) });
+  await env.refreshAccountQuotas('acct-a');
+  const liveAt = env.accountFetchedAt();
+  delete adapter.cloudCodeService;
+  entry = { data: cached, status: 'fulfilled', fulfilledTimeStamp: liveAt + 1000 };
+  advance(31000);
+  await refreshPassive();
+  assert.equal(env.account(), live);
+  assert.equal(env.accountFetchedAt(), liveAt);
+});
+
+async function quotaBoundaryPage(t, multiAccount) {
+  const p = page(true);
+  const toasts = [], calls = [];
+  let env;
+  let now = 1_795_600_000_000;
+  p.context.Date = class extends Date { static now() { return now; } };
+  const settings = { enabled: true, multiAccount, autoSwitchAccount: true, language: 'zh-CN' };
+  const accounts = { ok: true, activeId: 'acct-a', accounts: [{ id: 'acct-a', email: 'alice@example.com' }, { id: 'acct-b', email: 'bob@example.com' }] };
+  p.context.__agyInitialSettings = settings;
+  p.context.__agyPanels = value => { env = value; return { Sidebar: () => null, dispose() {} }; };
+  p.context.React.createElement = (type, props) => ({ type, props });
+  p.context.React.useEffect = callback => callback();
+  p.context.ReactDOM.createRoot = () => ({ render(tree) { if (typeof tree?.type === 'function') tree.type(tree.props || {}); }, unmount() {} });
+  p.context.um = () => payload => toasts.push(payload);
+  const sidebar = { isConnected: true, nextSibling: null, parentElement: { insertBefore(node) { node.isConnected = true; } } };
+  p.document.querySelector = selector => selector === 'a[href="/customizations"]' ? sidebar : null;
+  vm.runInContext(readFileSync(new URL('../lib/native-client.js', import.meta.url), 'utf8'), p.context);
+  const adapter = p.context.__agyNativeAdapter;
+  delete adapter.retrieveUserQuotaSummary;
+  adapter.wrap = element => element;
+  adapter.capabilities = () => ({ email: 'alice@example.com' });
+  adapter.installPage = () => true;
+  p.context.__agyPowertoolsHost = raw => {
+    const req = JSON.parse(raw);
+    calls.push(req);
+    const reply = req.method === 'settings.get' ? settings : req.method.startsWith('accounts.') ? accounts : {};
+    queueMicrotask(() => p.context.__agyPowertoolsReceive(req.id, reply));
+  };
+  vm.runInContext(source, p.context);
+  t.after(() => p.context.__agyPowertools.dispose());
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  await flush();
+  return { adapter, env, calls, toasts, advance: ms => { now += ms; }, refreshPassive: async () => { await env.loadDashboard(); await flush(); } };
 }
 
 test('periodic and turn-finish quota sync read the cache with a 15-second turn-finish gap', async t => {
@@ -7368,6 +7527,10 @@ test('native-ui lazy-loads Beta AI only when a Beta toggle is enabled and dispos
           }
         };
         p.context.__agyPowertoolsReceive(req.id, { ok: true });
+      } else if (req.method === 'beta.aiListModels') {
+        p.context.__agyPowertoolsReceive(req.id, {
+          ok: true, models: ['gpt-4o-mini'], modelMeta: { 'gpt-4o-mini': { contextWindow: 128_000 } }
+        });
       } else {
         p.context.__agyPowertoolsReceive(req.id, { ok: true });
       }
@@ -7395,9 +7558,10 @@ test('native-ui lazy-loads Beta AI only when a Beta toggle is enabled and dispos
   timeoutsRecorded.length = 0;
   const callsBeforeBeta = hostCalls.length;
   await env.betaProvidersList();
-  await env.betaProviderSave({ id: 'prov-1', name: 'OpenAI', protocol: 'openai', baseUrl: 'https://api.openai.com/v1' });
+  const { modelMeta } = await env.betaAiListModels({ providerId: 'prov-1' });
+  assert.deepEqual(modelMeta, { 'gpt-4o-mini': { contextWindow: 128_000 } });
+  await env.betaProviderSave({ id: 'prov-1', name: 'OpenAI', protocol: 'openai', baseUrl: 'https://api.openai.com/v1', modelMeta });
   await env.betaProviderDelete('prov-1');
-  await env.betaAiListModels({ providerId: 'prov-1' });
   await env.betaAiTest({ providerId: 'prov-1', model: 'gpt-4o-mini' });
   await env.betaClearTranslateCache();
   await env.request('beta.translateThinking', { reqId: 't1', text: 'hi' });
@@ -7405,19 +7569,21 @@ test('native-ui lazy-loads Beta AI only when a Beta toggle is enabled and dispos
   const betaCalls = hostCalls.slice(callsBeforeBeta);
   assert.deepEqual(betaCalls.map(c => c.method), [
     'beta.providersList',
+    'beta.aiListModels',
     'beta.providerSave',
     'beta.providerDelete',
-    'beta.aiListModels',
     'beta.aiTest',
     'beta.clearTranslateCache',
     'beta.translateThinking',
     'beta.predictIntent'
   ]);
-  assert.equal(typeof betaCalls[1].id, 'number', 'RPC correlation id must remain numeric when saving provider with id');
-  assert.equal(betaCalls[1].providerId, 'prov-1');
-  assert.equal(betaCalls[1].provider?.id, 'prov-1');
-  assert.equal(typeof betaCalls[2].id, 'number', 'RPC correlation id must remain numeric when deleting provider');
+  assert.equal(typeof betaCalls[2].id, 'number', 'RPC correlation id must remain numeric when saving provider with id');
   assert.equal(betaCalls[2].providerId, 'prov-1');
+  assert.equal(betaCalls[2].provider?.id, 'prov-1');
+  assert.deepEqual(betaCalls[2].provider?.modelMeta, modelMeta);
+  assert.deepEqual(betaCalls[2].modelMeta, modelMeta);
+  assert.equal(typeof betaCalls[3].id, 'number', 'RPC correlation id must remain numeric when deleting provider');
+  assert.equal(betaCalls[3].providerId, 'prov-1');
   assert.ok(timeoutsRecorded.includes(10000));
   assert.ok(timeoutsRecorded.includes(20000));
   assert.ok(timeoutsRecorded.includes(25000));
@@ -9460,12 +9626,14 @@ test('v2.18.0 native-host RPCs wire 4-protocol providers and full External Subag
     const workerDetail = await rpc('external.workers.detail', { sessionId: 'sub_1' });
     assert.equal(workerDetail.ok, true);
     assert.equal(workerDetail.session.sessionId, 'sub_1');
-    const workerSendFast = await rpc('external.workers.send', { sessionId: 'sub_1', prompt: 'quick check' });
+    const workerSendFast = await rpc('external.workers.send', { sessionId: 'sub_1', prompt: 'quick check', permission: 'workspace-write' });
     assert.equal(workerSendFast.ok, true);
     assert.equal(workerSendFast.started, true);
+    assert.deepEqual(extCalls.at(-1).opts, { sessionId: 'sub_1', prompt: 'quick check', permission: 'workspace-write' });
     const workerSendLong = await rpc('external.workers.send', { sessionId: 'sub_1', prompt: 'long-turn' });
     assert.equal(workerSendLong.ok, true);
     assert.equal(workerSendLong.started, true);
+    assert.deepEqual(extCalls.at(-1).opts, { sessionId: 'sub_1', prompt: 'long-turn' });
     releasePendingTurn?.();
     const workerSendBgReject = await rpc('external.workers.send', { sessionId: 'sub_1', prompt: 'reject-bg' });
     assert.equal(workerSendBgReject.ok, true);
@@ -9546,7 +9714,7 @@ test('v2.18.0 native-ui env exposes External Subagents RPC & navigation helpers 
   await env.listExternalWorkers({ forceCodexCatalog: true });
   await env.getExternalWorkerStatus({ sessionId: 'sub_1' });
   await env.getExternalWorkerDetail('sub_1');
-  await env.sendExternalWorkerMessage('sub_1', 'please run tests');
+  await env.sendExternalWorkerMessage('sub_1', 'please run tests', 'workspace-exec');
   await env.abortExternalWorker('sub_1');
   await env.clearExternalWorkers();
   await env.deleteExternalWorker('sub_1');
@@ -9567,6 +9735,7 @@ test('v2.18.0 native-ui env exposes External Subagents RPC & navigation helpers 
   assert.equal(calls[2].sessionId, 'sub_1');
   assert.equal(calls[3].sessionId, 'sub_1');
   assert.equal(calls[4].sessionId, 'sub_1');
+  assert.equal(calls[4].permission, 'workspace-exec');
   assert.equal(calls[4].prompt, 'please run tests');
   assert.equal(calls[5].sessionId, 'sub_1');
   assert.equal(calls[7].sessionId, 'sub_1');
@@ -16707,8 +16876,8 @@ test('Issue #390: keepTurnOutline attaches native-only hover tips when Antigravi
       ? {
           conversationId: 'conv-outline-390',
           turns: [
-            { turnNumber: 1, stepIndex: 0, promptTitle: '修复大纲悬停提示' },
-            { turnNumber: 2, stepIndex: 3, promptTitle: '补充单元测试' }
+            { turnNumber: 1, stepIndexStart: 0, stepIndexEnd: 2, promptTitle: '修复大纲悬停提示' },
+            { turnNumber: 2, stepIndexStart: 3, stepIndexEnd: 5, promptTitle: '补充单元测试' }
           ],
           requests: [], totals: { costUsd: 0 }, context: { currentTokens: 0, limit: 1000000, ratio: 0 }, settings
         }
@@ -16730,6 +16899,15 @@ test('Issue #390: keepTurnOutline attaches native-only hover tips when Antigravi
   assert.equal(turnBtn1.getAttribute('data-pt-tip'), '1. 修复大纲悬停提示');
   assert.equal(turnBtn1.getAttribute('data-pt-tip-place'), 'right');
   assert.equal(turnBtn2.getAttribute('data-pt-tip'), '2. 补充单元测试');
+
+  // 1b. A 0-based data-turn-index names the turn at that position, not the turn with that number
+  const indexBtn0 = makeBtn({ 'aria-label': 'Turn 1', 'data-turn-index': '0', 'data-trigger-disabled': '' });
+  const indexBtn1 = makeBtn({ 'aria-label': 'Turn 2', 'data-turn-index': '1', 'data-trigger-disabled': '' });
+  navButtons = [indexBtn0, indexBtn1];
+  attrObservers.at(-1).trigger();
+  flushTimers();
+  assert.equal(indexBtn0.getAttribute('data-pt-tip'), '1. 修复大纲悬停提示');
+  assert.equal(indexBtn1.getAttribute('data-pt-tip'), '2. 补充单元测试');
 
   // 2. Chapter mode combines native aria-label with the chapter's first turn preview
   navButtons = [chapterBtn];
@@ -18314,6 +18492,220 @@ test('Issue #470: syncSettings updates an open Hub window on non-conversation ro
   assert.equal(env.options().language, 'fr');
   assert.equal(env.options().localizeHostUi, false);
   assert.equal(p.context.__agyLocalization.language, 'en');
+
+  p.context.__agyPowertools.dispose();
+});
+
+test('disabling all composer and overview UI toggles unmounts residual ring, overview-pin, and native title promotions while keeping enabled=true non-UI features active', async () => {
+  const p = page(true);
+  p.context.location.pathname = '/c/conv-quiet-ui';
+  const rootMounts = new Map();
+  const docListeners = new Map();
+  let env = null;
+  let stored = {
+    enabled: true,
+    language: 'zh-CN',
+    localizeHostUi: false,
+    compact: false,
+    contextRing: false,
+    speedStats: false,
+    composerQuota: false,
+    composerGitBar: false,
+    composerQuotaHalo: false,
+    composerWorkingBeam: false,
+    timing: false,
+    responseBranch: false,
+    messageEdit: false,
+    fileContextMenu: false,
+    progress: false,
+    overviewQuota: false,
+    keepOverviewOpen: false,
+    pinOverview: false,
+    keepTurnOutline: false,
+    subagentTelemetry: false,
+    externalSubagents: false,
+    efficientIO: true,
+  };
+
+  const makeContainer = () => ({
+    isConnected: true,
+    children: [],
+    syncSiblings() {
+      for (let i = 0; i < this.children.length; i++) {
+        this.children[i].parentElement = this;
+        this.children[i].nextSibling = this.children[i + 1] || null;
+      }
+    },
+    insertBefore(child, before) {
+      const existing = this.children.indexOf(child);
+      if (existing >= 0) this.children.splice(existing, 1);
+      child.isConnected = true;
+      const origRemove = child.remove;
+      child.remove = () => {
+        const idx = this.children.indexOf(child);
+        if (idx >= 0) this.children.splice(idx, 1);
+        this.syncSiblings();
+        origRemove?.call(child);
+      };
+      const idx = before ? this.children.indexOf(before) : -1;
+      if (idx >= 0) this.children.splice(idx, 0, child);
+      else this.children.push(child);
+      this.syncSiblings();
+    },
+    append(...els) {
+      for (const el of els) this.insertBefore(el, null);
+    },
+  });
+
+  const composerFlex = makeContainer();
+  const composerCard = makeContainer();
+  composerCard.closest = sel => (sel === '.surface-composer-card' ? composerCard : null);
+  const modelBtn = {
+    isConnected: true,
+    textContent: 'Gemini 4 Neon',
+    dataset: {},
+    parentElement: composerFlex,
+    closest: sel => (sel === '.surface-composer-card' ? composerCard : null),
+    getAttribute: k => (k === 'data-testid' ? 'model-selector-trigger' : null),
+  };
+  composerFlex.children.push(modelBtn);
+  composerFlex.syncSiblings();
+
+  const overviewHeaderFlex = makeContainer();
+  const customizeTrigger = {
+    isConnected: true,
+    parentElement: overviewHeaderFlex,
+    dataset: {},
+    getAttribute: k => (k === 'data-testid' ? 'overview-panel-customize-trigger' : null),
+  };
+  overviewHeaderFlex.children.push(customizeTrigger);
+  overviewHeaderFlex.syncSiblings();
+
+  const overviewRowAttrs = new Map([['title', 'Modified Files']]);
+  const overviewRow = {
+    isConnected: true,
+    dataset: {},
+    getAttribute: k => (overviewRowAttrs.has(k) ? overviewRowAttrs.get(k) : null),
+    setAttribute: (k, v) => overviewRowAttrs.set(k, String(v)),
+    hasAttribute: k => overviewRowAttrs.has(k),
+    removeAttribute: k => overviewRowAttrs.delete(k),
+    closest(sel) {
+      if (sel.includes('[data-testid="overview-panel"] [title]')) return overviewRowAttrs.has('title') ? this : null;
+      return null;
+    },
+    getBoundingClientRect: () => ({ left: 900, top: 120, right: 1120, bottom: 144, width: 220, height: 24 }),
+  };
+  const overviewPanel = {
+    isConnected: true,
+    querySelector: sel => (sel === '[data-testid="overview-panel-customize-trigger"]' ? customizeTrigger : null),
+  };
+
+  let efficientIOSet = [];
+  p.context.getComputedStyle = el => ({ display: el === composerFlex ? 'flex' : 'block' });
+  p.context.document.addEventListener = (type, fn) => {
+    if (!docListeners.has(type)) docListeners.set(type, new Set());
+    docListeners.get(type).add(fn);
+  };
+  p.context.document.removeEventListener = (type, fn) => {
+    docListeners.get(type)?.delete(fn);
+  };
+  p.context.document.querySelector = sel => {
+    if (sel === '[data-testid="overview-panel"]') return overviewPanel;
+    return null;
+  };
+  p.context.document.querySelectorAll = sel => {
+    if (sel === '[data-testid="model-selector-trigger"]') return [modelBtn];
+    return [];
+  };
+  p.context.ReactDOM = {
+    createRoot(mount) {
+      const kind = mount.dataset?.agyPowertoolsRoot;
+      if (kind) rootMounts.set(kind, mount);
+      return {
+        render() {},
+        unmount() {
+          if (kind && rootMounts.get(kind) === mount) rootMounts.delete(kind);
+        },
+      };
+    },
+  };
+  p.context.__agyInitialSettings = { ...stored };
+  p.context.__agyPanels = e => { env = e; return { Page: () => null, Sidebar: () => null, dispose() {} }; };
+  p.context.__agyNativeAdapter.setEfficientIO = v => efficientIOSet.push(Boolean(v));
+  p.context.__agyNativeAdapter.installPage = () => true;
+  p.context.__agyPowertoolsHost = raw => {
+    const req = JSON.parse(raw);
+    queueMicrotask(() => {
+      if (req.method === 'settings.get') {
+        p.context.__agyPowertoolsReceive?.(req.id, { ...stored });
+      } else if (req.method === 'settings.set') {
+        stored = { ...stored, ...req.settings };
+        p.context.__agyPowertoolsReceive?.(req.id, { ...stored });
+      } else {
+        p.context.__agyPowertoolsReceive?.(req.id, {});
+      }
+    });
+  };
+
+  const fire = (type, evt) => {
+    for (const fn of docListeners.get(type) || []) fn(evt);
+  };
+
+  vm.runInContext(source, p.context);
+  await new Promise(r => setImmediate(r));
+  await new Promise(r => setImmediate(r));
+  assert.ok(env);
+
+  // 1. With all composer & overview UI switches off (and localizeHostUi=false), non-UI features remain active
+  //    while zero residual composer ring, overview-pin, or native title mutations occur.
+  assert.equal(efficientIOSet.at(-1), true);
+  assert.equal(rootMounts.has('ring'), false, 'must not mount empty composer ring root when contextRing/speedStats/composerQuota are all off');
+  assert.deepEqual(composerFlex.children, [modelBtn]);
+  assert.equal(rootMounts.has('overview-pin'), false, 'must not mount overview-pin button when all overview enhancements are off');
+  assert.deepEqual(overviewHeaderFlex.children, [customizeTrigger]);
+
+  fire('pointerover', { target: overviewRow });
+  assert.equal(overviewRow.getAttribute('title'), 'Modified Files', 'must not strip native Overview title when localizeHostUi and all Overview UI switches are off');
+  assert.equal(overviewRow.hasAttribute('data-pt-tip'), false);
+  assert.equal(overviewRow.hasAttribute('data-agy-native-title'), false);
+
+  // 2. Enabling composerWorkingBeam alone mounts quota-halo without leaking an empty composer ring root
+  await env.change({ composerWorkingBeam: true });
+  await new Promise(r => setImmediate(r));
+  assert.equal(rootMounts.has('quota-halo'), true);
+  assert.equal(rootMounts.has('ring'), false);
+  await env.change({ composerWorkingBeam: false });
+  await new Promise(r => setImmediate(r));
+  assert.equal(rootMounts.has('quota-halo'), false);
+
+  // 3. Enabling contextRing mounts ring root, then disabling it unmounts ring cleanly from composerFlex
+  await env.change({ contextRing: true });
+  await new Promise(r => setImmediate(r));
+  assert.equal(rootMounts.has('ring'), true);
+  assert.equal(composerFlex.children.length, 2);
+
+  await env.change({ contextRing: false });
+  await new Promise(r => setImmediate(r));
+  assert.equal(rootMounts.has('ring'), false);
+  assert.deepEqual(composerFlex.children, [modelBtn]);
+
+  // 4. Enabling keepOverviewOpen mounts overview-pin and enables title promotion; turning it back off unmounts pin & restores native title
+  await env.change({ keepOverviewOpen: true });
+  await new Promise(r => setImmediate(r));
+  assert.equal(rootMounts.has('overview-pin'), true);
+  assert.equal(overviewHeaderFlex.children.length, 2);
+
+  fire('pointerover', { target: overviewRow });
+  assert.equal(overviewRow.hasAttribute('title'), false);
+  assert.equal(overviewRow.getAttribute('data-agy-native-title'), 'Modified Files');
+
+  await env.change({ keepOverviewOpen: false });
+  await new Promise(r => setImmediate(r));
+  assert.equal(rootMounts.has('overview-pin'), false);
+  assert.deepEqual(overviewHeaderFlex.children, [customizeTrigger]);
+  assert.equal(overviewRow.getAttribute('title'), 'Modified Files', 'disabling last Overview enhancement must restore promoted native titles');
+  assert.equal(overviewRow.hasAttribute('data-pt-tip'), false);
+  assert.equal(overviewRow.hasAttribute('data-agy-native-title'), false);
 
   p.context.__agyPowertools.dispose();
 });
