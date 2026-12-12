@@ -96,6 +96,8 @@ test('a retried request does not fail a running turn, and genuine termination re
 
 test('native integration follows conversation titles and excludes external pages and iframes',()=>{
   assert.ok(isHubTarget({type:'page',title:'Antigravity',url:'https://127.0.0.1:1234/'}));
+  assert.ok(isHubTarget({type:'page',title:'Antigravity',url:'http://127.0.0.1:1234/'}));
+  assert.ok(isHubTarget({type:'page',title:'Conversation - Project - Antigravity',url:'http://127.0.0.1:61007/c/fixture'}));
   assert.ok(isHubTarget({type:'page',title:'(3) Antigravity',url:'https://127.0.0.1:1234/powertools'}));
   assert.ok(isHubTarget({type:'page',title:'Conversation - Project - Antigravity',url:'https://127.0.0.1:1234/c/fixture'}));
   assert.ok(isHubTarget({type:'page',title:'(2) Conversation - Project - Antigravity',url:'https://127.0.0.1:1234/c/fixture'}));
