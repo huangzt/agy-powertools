@@ -8,7 +8,7 @@
     <a href="https://github.com/WhiteBr1ck/agy-powertools/releases"><img src="https://img.shields.io/github/v/release/WhiteBr1ck/agy-powertools?label=Release&color=2563eb" height="20" alt="Release" /></a>
     <a href="https://github.com/WhiteBr1ck/agy-powertools/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhiteBr1ck/agy-powertools/ci.yml?label=CI" height="20" alt="CI" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/WhiteBr1ck/agy-powertools?label=License&color=16a34a" height="20" alt="MIT License" /></a>
-    <img src="https://img.shields.io/badge/Antigravity-2.33--2.39%2B-0f172a" height="20" alt="Antigravity 2.33-2.39+" />
+    <img src="https://img.shields.io/badge/Antigravity-2.33--2.40%2B-0f172a" height="20" alt="Antigravity 2.33-2.40+" />
     <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933" height="20" alt="Node.js >= 22.13" />
     <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WSL2-475569" height="20" alt="Platform" />
   </p>
@@ -318,6 +318,21 @@ sh ./install.sh
 
 ## 更新日志
 
+### v2.20.6
+
+**新功能**
+- **update** 支持在 `~/.gemini` 为 Git 仓库的 dotfiles 环境中通过环境变量允许更新插件 (#607, #616)
+
+**问题修复**
+- **ui** 修复回复中出现两个单波浪号（如数值范围）时中间文字被误渲染为删除线的问题，保留标准双波浪号删除线 (#618)
+- **perf** 减少后台空闲状态下用量缓存与额度采样文件的重复全量写入 (#617)
+- **composer** 本地复制粘贴文本、代码或日志等非媒体文件时，对齐原生拖放直接转为路径引用 (#597)
+- **translation** 隔离思维过程翻译的待译文本并拦截异常输出，避免模型误将内容当作指令执行或污染缓存 (#604, #610)
+- **subagents** 支持为 GPT-6.3 Astra 选择 persistent 思考级别并识别轻量推理自动挡位 (#605, #613)
+- **i18n** 修复自定义词典（`custom-i18n.json`）在首页欢迎语和快捷建议上不生效的问题 (#614)
+- **windows** 修复 Windows 用户名包含中文或括号时进程检测失败的问题 (#606, #615)
+- **privacy** 补充对请求头认证信息与访问密钥的脱敏处理 (#570, #571)
+
 ### v2.20.5
 
 **问题修复**
@@ -336,14 +351,14 @@ sh ./install.sh
 **问题修复**
 - **native** 适配 Antigravity 2.40.0，修复升级后插件界面不出现、一直卡在「等待 Antigravity 窗口」的问题（#573，PR #591）
 
+<details>
+<summary>v2.20.3 / v2.20.0</summary>
+
 ### v2.20.3
 
 **问题修复**
 - **codex** 修复检测微软商店版 Codex 时超时，被误报为未安装的问题（#568）
 - **update** 修复应用内更新一直提示「更新正在进行」、无法更新的问题（#475）
-
-<details>
-<summary>v2.20.2 / v2.20.0</summary>
 
 ### v2.20.2
 

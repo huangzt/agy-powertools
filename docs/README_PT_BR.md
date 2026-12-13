@@ -8,7 +8,7 @@
     <a href="https://github.com/WhiteBr1ck/agy-powertools/releases"><img src="https://img.shields.io/github/v/release/WhiteBr1ck/agy-powertools?label=Release&color=2563eb" height="20" alt="Release" /></a>
     <a href="https://github.com/WhiteBr1ck/agy-powertools/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhiteBr1ck/agy-powertools/ci.yml?label=CI" height="20" alt="CI" /></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/WhiteBr1ck/agy-powertools?label=License&color=16a34a" height="20" alt="MIT License" /></a>
-    <img src="https://img.shields.io/badge/Antigravity-2.33--2.39%2B-0f172a" height="20" alt="Antigravity 2.33-2.39+" />
+    <img src="https://img.shields.io/badge/Antigravity-2.33--2.40%2B-0f172a" height="20" alt="Antigravity 2.33-2.40+" />
     <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933" height="20" alt="Node.js >= 22.13" />
     <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WSL2-475569" height="20" alt="Platform" />
   </p>
@@ -318,6 +318,21 @@ As extensões abaixo são mantidas e publicadas de forma independente por autore
 
 ## Registro de alterações
 
+### v2.20.6
+
+**Novos recursos**
+- **update** Permite atualizar o plugin por variável de ambiente quando `~/.gemini` é um repositório Git de dotfiles (#607, #616)
+
+**Correções**
+- **ui** Evita que tis simples nas respostas (como faixas numéricas) apareçam riscados, mantendo o tachado padrão com til duplo (#618)
+- **perf** Evita reescritas completas repetidas do cache de uso e das amostras de cota durante a inatividade (#617)
+- **composer** Converte arquivos locais de texto, código e log colados em referências de caminho como no arrastar e soltar nativo (#597)
+- **translation** Isola o texto original na tradução do raciocínio e descarta saídas desviadas para evitar poluir o cache (#604, #610)
+- **subagents** Permite escolher o nível de raciocínio persistent no GPT-6.3 Astra e o reconhece na detecção leve automática (#605, #613)
+- **i18n** Aplica o dicionário personalizado (`custom-i18n.json`) às saudações e sugestões da tela inicial (#614)
+- **windows** Corrige a detecção de processos quando o nome de usuário do Windows contém caracteres não ASCII ou parênteses (#606, #615)
+- **privacy** Mascara cabeçalhos de autenticação Basic e chaves secretas de acesso (#570, #571)
+
 ### v2.20.5
 
 **Correções**
@@ -336,14 +351,14 @@ As extensões abaixo são mantidas e publicadas de forma independente por autore
 **Correções**
 - **native** Compatibilidade com o Antigravity 2.40.0. Depois de atualizar, a interface do plugin volta a aparecer em vez de ficar esperando a janela do Antigravity (#573, PR #591)
 
+<details>
+<summary>v2.20.3 / v2.20.0</summary>
+
 ### v2.20.3
 
 **Correções**
 - **codex** O Codex da Microsoft Store não aparece mais como não instalado quando a detecção demora demais (#568)
 - **update** As atualizações pelo app não falham mais sempre com o aviso de que já há uma atualização em andamento (#475)
-
-<details>
-<summary>v2.20.2 / v2.20.0</summary>
 
 ### v2.20.2
 

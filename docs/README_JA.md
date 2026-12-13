@@ -8,7 +8,7 @@
     <a href="https://github.com/WhiteBr1ck/agy-powertools/releases"><img src="https://img.shields.io/github/v/release/WhiteBr1ck/agy-powertools?label=Release&color=2563eb" height="20" alt="Release" /></a>
     <a href="https://github.com/WhiteBr1ck/agy-powertools/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhiteBr1ck/agy-powertools/ci.yml?label=CI" height="20" alt="CI" /></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/WhiteBr1ck/agy-powertools?label=License&color=16a34a" height="20" alt="MIT License" /></a>
-    <img src="https://img.shields.io/badge/Antigravity-2.33--2.39%2B-0f172a" height="20" alt="Antigravity 2.33-2.39+" />
+    <img src="https://img.shields.io/badge/Antigravity-2.33--2.40%2B-0f172a" height="20" alt="Antigravity 2.33-2.40+" />
     <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933" height="20" alt="Node.js >= 22.13" />
     <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WSL2-475569" height="20" alt="Platform" />
   </p>
@@ -318,6 +318,21 @@ sh ./install.sh
 
 ## 変更履歴
 
+### v2.20.6
+
+**新機能**
+- **update** `~/.gemini` が dotfiles の Git リポジトリの場合でも、環境変数でプラグイン更新を許可できるようになりました (#607, #616)
+
+**不具合修正**
+- **ui** 数値範囲などの単一チルダで囲まれた文字が誤って取り消し線になる問題を修正し、通常の二重チルダ取り消し線を維持しました (#618)
+- **perf** アイドル中に使用量キャッシュやクォータ記録ファイルが繰り返し全量書き換えされる問題を抑えました (#617)
+- **composer** ローカルのテキスト、コード、ログファイルを貼り付けた際も標準のドラッグ＆ドロップと同様にパス参照へ変換するようにしました (#597)
+- **translation** 思考プロセス翻訳の原文を隔離して異常出力を除外し、指示誤認やキャッシュ汚染を防ぎました (#604, #610)
+- **subagents** GPT-6.3 Astra で persistent 思考レベルを選択できるようにし、軽量推論の自動判定にも対応しました (#605, #613)
+- **i18n** カスタム辞書（`custom-i18n.json`）がホーム画面のあいさつ文と候補に反映されない問題を修正しました (#614)
+- **windows** Windows のユーザー名に日本語や括弧が含まれる場合にプロセス検出が失敗する問題を修正しました (#606, #615)
+- **privacy** Basic 認証ヘッダーとシークレットアクセスキーのマスク処理を追加しました (#570, #571)
+
 ### v2.20.5
 
 **不具合修正**
@@ -336,14 +351,14 @@ sh ./install.sh
 **不具合修正**
 - **native** Antigravity 2.40.0 に対応し、更新後にプラグインの画面が表示されず、Antigravity ウィンドウの待機中のまま止まる問題を修正しました（#573，PR #591）
 
+<details>
+<summary>v2.20.3 / v2.20.0</summary>
+
 ### v2.20.3
 
 **不具合修正**
 - **codex** Microsoft Store 版 Codex の検出がタイムアウトし、未インストールと誤って表示される問題を修正しました（#568）
 - **update** アプリ内更新で「更新を実行中」と表示され続け、更新できない問題を修正しました（#475）
-
-<details>
-<summary>v2.20.2 / v2.20.0</summary>
 
 ### v2.20.2
 

@@ -8,7 +8,7 @@
     <a href="https://github.com/WhiteBr1ck/agy-powertools/releases"><img src="https://img.shields.io/github/v/release/WhiteBr1ck/agy-powertools?label=Release&color=2563eb" height="20" alt="Release" /></a>
     <a href="https://github.com/WhiteBr1ck/agy-powertools/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhiteBr1ck/agy-powertools/ci.yml?label=CI" height="20" alt="CI" /></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/WhiteBr1ck/agy-powertools?label=License&color=16a34a" height="20" alt="MIT License" /></a>
-    <img src="https://img.shields.io/badge/Antigravity-2.33--2.39%2B-0f172a" height="20" alt="Antigravity 2.33-2.39+" />
+    <img src="https://img.shields.io/badge/Antigravity-2.33--2.40%2B-0f172a" height="20" alt="Antigravity 2.33-2.40+" />
     <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933" height="20" alt="Node.js >= 22.13" />
     <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WSL2-475569" height="20" alt="Platform" />
   </p>
@@ -318,6 +318,21 @@ sh ./install.sh
 
 ## 변경 이력
 
+### v2.20.6
+
+**새 기능**
+- **update** `~/.gemini`가 dotfiles Git 저장소일 때도 환경 변수로 플러그인 업데이트를 허용할 수 있습니다 (#607, #616)
+
+**버그 수정**
+- **ui** 숫자 범위 등 단일 물결표 사이의 텍스트가 취소선으로 잘못 표시되는 문제를 수정하고 표준 이중 물결표 취소선은 유지합니다 (#618)
+- **perf** 유휴 상태에서 사용량 캐시와 할당량 샘플 파일이 반복적으로 전체 덮어쓰기되는 현상을 줄였습니다 (#617)
+- **composer** 로컬 텍스트, 코드, 로그 파일을 붙여넣을 때도 기본 드래그 앤 드롭과 같이 경로 참조로 변환합니다 (#597)
+- **translation** 사고 과정 번역의 원문을 격리하고 비정상 출력을 걸러내어 지시 오인과 캐시 오염을 방지합니다 (#604, #610)
+- **subagents** GPT-6.3 Astra에서 persistent 추론 단계를 선택할 수 있게 하고 경량 추론 자동 감지에 추가했습니다 (#605, #613)
+- **i18n** 사용자 정의 사전(`custom-i18n.json`)이 홈 화면 인사말과 제안 문구에 적용되지 않던 문제를 수정했습니다 (#614)
+- **windows** Windows 사용자 이름에 한글이나 괄호가 포함된 경우 프로세스 감지가 실패하던 문제를 수정했습니다 (#606, #615)
+- **privacy** Basic 인증 헤더와 비밀 액세스 키 마스킹 처리를 추가했습니다 (#570, #571)
+
 ### v2.20.5
 
 **버그 수정**
@@ -336,14 +351,14 @@ sh ./install.sh
 **버그 수정**
 - **native** Antigravity 2.40.0을 지원합니다. 업데이트 후 플러그인 화면이 나타나지 않고 Antigravity 창을 기다리는 상태에서 멈추던 문제를 수정했습니다 (#573, PR #591)
 
+<details>
+<summary>v2.20.3 / v2.20.0</summary>
+
 ### v2.20.3
 
 **버그 수정**
 - **codex** Microsoft Store 버전 Codex 감지가 시간 초과되어 설치되지 않은 것으로 잘못 표시되던 문제를 수정했습니다 (#568)
 - **update** 앱 내 업데이트가 계속 "업데이트 진행 중"으로 실패하던 문제를 수정했습니다 (#475)
-
-<details>
-<summary>v2.20.2 / v2.20.0</summary>
 
 ### v2.20.2
 

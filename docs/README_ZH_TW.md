@@ -8,7 +8,7 @@
     <a href="https://github.com/WhiteBr1ck/agy-powertools/releases"><img src="https://img.shields.io/github/v/release/WhiteBr1ck/agy-powertools?label=Release&color=2563eb" height="20" alt="Release" /></a>
     <a href="https://github.com/WhiteBr1ck/agy-powertools/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhiteBr1ck/agy-powertools/ci.yml?label=CI" height="20" alt="CI" /></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/WhiteBr1ck/agy-powertools?label=License&color=16a34a" height="20" alt="MIT License" /></a>
-    <img src="https://img.shields.io/badge/Antigravity-2.33--2.39%2B-0f172a" height="20" alt="Antigravity 2.33-2.39+" />
+    <img src="https://img.shields.io/badge/Antigravity-2.33--2.40%2B-0f172a" height="20" alt="Antigravity 2.33-2.40+" />
     <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933" height="20" alt="Node.js >= 22.13" />
     <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WSL2-475569" height="20" alt="Platform" />
   </p>
@@ -318,6 +318,21 @@ sh ./install.sh
 
 ## 更新日誌
 
+### v2.20.6
+
+**新功能**
+- **update** 支援在 `~/.gemini` 為 Git 儲存庫的 dotfiles 環境中透過環境變數允許更新外掛 (#607, #616)
+
+**問題修復**
+- **ui** 修復回覆中出現兩個單波浪號（如數值範圍）時中間文字被誤渲染為刪除線的問題，保留標準雙波浪號刪除線 (#618)
+- **perf** 減少背景閒置狀態下用量快取與額度取樣檔的重複全量寫入 (#617)
+- **composer** 本機複製貼上文字、程式碼或日誌等非媒體檔案時，對齊原生拖放直接轉為路徑參照 (#597)
+- **translation** 隔離思維過程翻譯的待譯文字並攔截異常輸出，避免模型誤將內容當作指令執行或污染快取 (#604, #610)
+- **subagents** 支援為 GPT-6.3 Astra 選擇 persistent 思考層級並識別輕量推理自動檔位 (#605, #613)
+- **i18n** 修復自訂詞典（`custom-i18n.json`）在首頁歡迎語和快捷建議上不生效的問題 (#614)
+- **windows** 修復 Windows 使用者名稱包含中文或括號時處理程序偵測失敗的問題 (#606, #615)
+- **privacy** 補充對請求標頭認證資訊與存取金鑰的脫敏處理 (#570, #571)
+
 ### v2.20.5
 
 **問題修復**
@@ -336,14 +351,14 @@ sh ./install.sh
 **問題修復**
 - **native** 適配 Antigravity 2.40.0，修正升級後外掛介面不出現、一直停在「等待 Antigravity 視窗」的問題（#573，PR #591）
 
+<details>
+<summary>v2.20.3 / v2.20.0</summary>
+
 ### v2.20.3
 
 **問題修復**
 - **codex** 修正偵測微軟商店版 Codex 時逾時，被誤報為未安裝的問題（#568）
 - **update** 修正應用程式內更新一直提示「更新正在進行」、無法更新的問題（#475）
-
-<details>
-<summary>v2.20.2 / v2.20.0</summary>
 
 ### v2.20.2
 

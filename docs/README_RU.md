@@ -8,7 +8,7 @@
     <a href="https://github.com/WhiteBr1ck/agy-powertools/releases"><img src="https://img.shields.io/github/v/release/WhiteBr1ck/agy-powertools?label=Release&color=2563eb" height="20" alt="Release" /></a>
     <a href="https://github.com/WhiteBr1ck/agy-powertools/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhiteBr1ck/agy-powertools/ci.yml?label=CI" height="20" alt="CI" /></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/WhiteBr1ck/agy-powertools?label=License&color=16a34a" height="20" alt="MIT License" /></a>
-    <img src="https://img.shields.io/badge/Antigravity-2.33--2.39%2B-0f172a" height="20" alt="Antigravity 2.33-2.39+" />
+    <img src="https://img.shields.io/badge/Antigravity-2.33--2.40%2B-0f172a" height="20" alt="Antigravity 2.33-2.40+" />
     <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933" height="20" alt="Node.js >= 22.13" />
     <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WSL2-475569" height="20" alt="Platform" />
   </p>
@@ -318,6 +318,21 @@ sh ./install.sh
 
 ## История изменений
 
+### v2.20.6
+
+**Новые возможности**
+- **update** Разрешение обновления плагина через переменную окружения, когда `~/.gemini` является Git-репозиторием dotfiles (#607, #616)
+
+**Исправления**
+- **ui** Одиночные тильды в ответах (например, числовые диапазоны) больше не отображаются как зачёркнутый текст, стандартные двойные тильды сохраняются (#618)
+- **perf** Устранены повторяющиеся полные перезаписи кэша использования и файлов выборок квоты в простое (#617)
+- **composer** При вставке локальных текстовых файлов, кода и логов они преобразуются в ссылки на путь, как при стандартном перетаскивании (#597)
+- **translation** Исходный текст перевода рассуждений изолируется, а перехваченные ответы отбрасываются, чтобы не портить кэш (#604, #610)
+- **subagents** Добавлена поддержка уровня рассуждений persistent для GPT-6.3 Astra и распознавание модели при автовыборе лёгкого уровня (#605, #613)
+- **i18n** Пользовательский словарь (`custom-i18n.json`) теперь применяется к приветствиям и подсказкам на главном экране (#614)
+- **windows** Исправлено определение процессов, если имя пользователя Windows содержит не-ASCII символы или скобки (#606, #615)
+- **privacy** Добавлено маскирование заголовков авторизации Basic и секретных ключей доступа (#570, #571)
+
 ### v2.20.5
 
 **Исправления**
@@ -336,14 +351,14 @@ sh ./install.sh
 **Исправления**
 - **native** Поддержка Antigravity 2.40.0. После обновления интерфейс плагина снова появляется и больше не зависает на ожидании окна Antigravity (#573, PR #591)
 
+<details>
+<summary>v2.20.3 / v2.20.0</summary>
+
 ### v2.20.3
 
 **Исправления**
 - **codex** Codex из Microsoft Store больше не считается неустановленным, если его обнаружение заняло слишком много времени (#568)
 - **update** Обновление из приложения больше не завершается каждый раз ошибкой «обновление уже выполняется» (#475)
-
-<details>
-<summary>v2.20.2 / v2.20.0</summary>
 
 ### v2.20.2
 
