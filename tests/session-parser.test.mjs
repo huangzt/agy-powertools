@@ -394,6 +394,31 @@ function fixture(t, steps, seed, { withPayload = false } = {}) {
   return Object.assign(parse, { write });
 }
 
+test('model selections keep dotted versions and stop before trailing prompt text', t => {
+  const parsed = fixture(t, [
+    [0, 'USER_INPUT', 'User changed setting `Model Selection` from Gemini 3.5 Flash to Gemini 3.1 Pro (High). Check this.\nMore text.'],
+    [1, 'PLANNER_RESPONSE', 'reply'],
+    [2, 'USER_INPUT', 'follow-up']
+  ], () => {})();
+  const model = 'Gemini 3.1 Pro (High)';
+  assert.equal(parsed.modelName, model);
+  assert.deepEqual(parsed.turns.map(turn => turn.models), [[model], [model]]);
+  assert.equal(parsed.turns[0].shortModel, '3.1 Pro');
+});
+
+test('later model changes do not relabel earlier turns or override step and database evidence', t => {
+  const parsed = fixture(t, [
+    [0, 'USER_INPUT', 'before any selection'], [1, 'PLANNER_RESPONSE', 'reply'],
+    [2, 'USER_INPUT', 'User changed setting `Model Selection` from Automatic to Gemini 4 Neon (High).'],
+    [3, 'PLANNER_RESPONSE', 'reply'],
+    [4, 'USER_INPUT', '<SYSTEM>User changed setting `Model Selection` from Gemini 4 Neon (High) to Claude Opus 5.5 (Thinking).</SYSTEM>'],
+    [5, 'PLANNER_RESPONSE', 'reply'],
+    [6, 'USER_INPUT', 'step evidence'], [7, 'PLANNER_RESPONSE', 'reply', hydrogen],
+    [8, 'USER_INPUT', 'database evidence'], [9, 'PLANNER_RESPONSE', 'reply', hydrogen]
+  ], ({ chat }) => chat(9, neon))();
+  assert.deepEqual(parsed.turns.map(turn => turn.modelName), ['', neon, 'Claude Opus 5.5 (Thinking)', hydrogen, neon]);
+});
+
 test('session token totals use SQLite requests, including unnamed input-only and cache-only generations', t => {
   const steps = [
     [0, 'USER_INPUT', 'prompt'],
@@ -1322,4 +1347,36 @@ test('buildSessionSnapshot requires a matching SQLite tool call ID before transc
   const unrelated = parseSessionData(cid, { includeSessions: false, strict: true, includeToolDetails: false, appDataDir: dir });
   assert.equal(unrelated.progress.recentActivity[1].status, 'recorded');
   assert.notEqual(unrelated.progress.phaseStartedAtMs, (epoch + 4) * 1000);
+});
+
+test('progress keeps a long-running parallel call visible beyond the four newest calls', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-progress-trail-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cid = 'parallel';
+  const logs = join(dir, 'brain', cid, '.system_generated', 'logs');
+  mkdirSync(logs, { recursive: true });
+  const calls = Array.from({ length: 6 }, (_, i) => ({ name: 'run_command', args: { CommandLine: 'job-' + i } }));
+  const steps = [
+    { step_index: 0, type: 'USER_INPUT', content: 'check' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', tool_calls: calls },
+    ...calls.map((_, i) => ({
+      step_index: i + 2, type: 'GENERIC',
+      content: 'Created At: 2026-01-01T00:00:00Z' + (i ? '\nCompleted At: 2026-01-01T00:00:01Z' : '')
+    }))
+  ];
+  writeFileSync(join(logs, 'transcript.jsonl'), steps.map(s => JSON.stringify(s)).join('\n') + '\n');
+  for (const includeToolDetails of [false, true]) {
+    const resolve = sessionFileSnapshot(cid, { appDataDir: dir, includeSessions: false, includeToolDetails });
+    const exec = { conversationId: cid, turnStartStepIndex: 0, status: 2, live: { activeToolName: 'run_command' } };
+    for (const { progress } of [resolve(null), resolve(exec)]) {
+      assert.equal(progress.phase, 'tool');
+      assert.equal(progress.phaseDetail, 'job-0');
+      assert.equal(progress.phaseStartedAtMs, Date.parse('2026-01-01T00:00:00Z'));
+      assert.equal(progress.toolCount, 6);
+      assert.deepEqual(progress.recentActivity.map(a => a.label), ['job-0', 'job-3', 'job-4', 'job-5']);
+    }
+    const done = resolve({ ...exec, status: 1, terminationReason: 4 }).progress;
+    assert.equal(done.phase, '');
+    assert.deepEqual(done.recentActivity.map(a => a.label), ['job-2', 'job-3', 'job-4', 'job-5']);
+  }
 });
