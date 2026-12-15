@@ -8,6 +8,7 @@ import { resolveCurrentAccount } from '../lib/account-helpers.mjs';
 import { getLocalePack } from '../lib/locales/index.mjs';
 import { toZhTw } from '../lib/zh-tw.mjs';
 import { findComposerPasteTarget } from '../lib/native-composer-drop.mjs';
+import { createMotionController } from '../lib/native-motion.mjs';
 import { nativeSource, sendHostReply } from '../lib/native-host.mjs';
 
 const source = readFileSync(new URL('../lib/native-ui.js', import.meta.url), 'utf8');
@@ -823,6 +824,140 @@ test('native-bindings resolves 2.34.0 notification hook without type:"add" and s
   const resolvedMd = makeEnvWithMd(nativeMd);
   assert.equal(resolvedMd.names.markdown, 'c4');
   assert.equal(resolvedMd.bindings.markdown, nativeMd);
+});
+
+test('native-bindings resolves 2.41.0 CompactTooltip and prefers CompactTooltipBaseUi when both exist', () => {
+  const bindingsSource = readFileSync(new URL('../lib/native-bindings.js', import.meta.url), 'utf8');
+  const resolveWith = extraGlobals => {
+    const ctx = vm.createContext({
+      React: {},
+      createFileRoute: () => opts => opts,
+      HC: () => ({ defaultOpen: 1, matchTriggerWidth: 1, disableMobileSheet: 1 }),
+      IC: () => ({ startDragTracking: 1, tag: 'popover-trigger-element', asChild: 1 }),
+      JC: () => ({ scrollContainerClassName: 1, arrowNavigable: 1, matchTriggerWidth: 1 }),
+      KC: () => ({ asChild: 1, isMobile: 1, setIsOpen: 1 }),
+      GC: () => ({ tooltipPlace: 1, secondaryAction: 1, tag: 'main-row-trigger' }),
+      Uy: () => ({ paddingClassName: 1, computedAriaLabel: 1, asChild: 1 }),
+      XP: () => ({ onCheckedChange: 1, desc: 'aria-describedby', role:"switch" }),
+      UP: ({label: a}) => ({ rightElement: a, extraContent: 1, descriptionId: 1 }),
+      TP: () => 'agy-card bg-transparent rounded-xl border border-border overflow-hidden divide-y divide-border',
+      VP: () => ({ headerRight: 1, defaultCollapsed: 1, forceExpanded: 1 }),
+      dq: ({name: a}) => ({ cls: 'google-symbols', kind: 'Icon', a }),
+      k0: ({trigger: a}) => ({ triggerVisible: a, onCollapseComplete: 1, defaultExpanded: 1 }),
+      kT: () => ({ ownsHighlight: 1, onHighlightExit: 1, onSearchQueryChange: 1 }),
+      lT: () => ({ asChild: 1, openOnHover: 1, closeDelay: 1, attr: "data-no-drag" }),
+      mT: () => ({ collisionBoundary: 1, pad: 1, alignOffset: 1, keepMounted: 1 }),
+      nT: () => ({ highlighted: 1, selected: 1, action: 1, description: 1, managedHighlight: 1 }),
+      HU: s => s.sourceTrajectoryStepInfo?.stepIndex,
+      Kc: x => x,
+      segmentFn: () => ({ getStepRendererConfig: 1, hasBeenCollapsed: 1, leadingSteps: 1 }),
+      menuFn: function m(a,{onRenameClick:b}) { return { b, onRestoreClick: 1, onCreateGroup: 1 }; },
+      Proto: { CascadeConfigSchema: {} },
+      Wb: x => { const o = Object.create(null); o.$typeName=x.members+'oneof'; return o; },
+      IJ: s => { const x = {}; x._dirtyElements=1; x._dirtyLeaves=1; x._parsed=!0; return JSON.parse(s); },
+      LN: s => JSON.stringify({ version:1, singleParagraph: s, type:"root" }),
+      ...extraGlobals
+    });
+    vm.runInContext(`resolveFn = function(checkpointConfig=void 0){ const x=Kc(Proto.CascadeConfigSchema, checkpointConfig); return { lookupCustomModelInfo: x, customModelInfoOverride: 1 }; };`, ctx);
+    vm.runInContext(bindingsSource, ctx);
+    return ctx.__agyResolveNativeBindings([]);
+  };
+
+  // 2.41.0: CompactTooltipBaseUi removed, renamed to CompactTooltip (wrapped in React.memo or memo(forwardRef))
+  const compact241 = { $$typeof: Symbol.for('react.memo'), type: () => 'tip-241', displayName: 'CompactTooltip' };
+  const resolved241 = resolveWith({ JG: compact241 });
+  assert.equal(resolved241.names.Sy, 'JG');
+  assert.equal(resolved241.bindings.Sy, compact241);
+
+  const forwarded241 = {
+    $$typeof: Symbol.for('react.memo'),
+    type: {
+      $$typeof: Symbol.for('react.forward_ref'),
+      render: () => 'tip-forwarded'
+    },
+    displayName: 'CompactTooltip'
+  };
+  const resolvedForwarded = resolveWith({ JG: forwarded241 });
+  assert.equal(resolvedForwarded.names.Sy, 'JG');
+  assert.equal(resolvedForwarded.bindings.Sy, forwarded241);
+
+  // When both legacy CompactTooltipBaseUi and CompactTooltip exist, prefer CompactTooltipBaseUi regardless of registration order
+  const legacyBaseUi = () => 'tip-legacy'; legacyBaseUi.displayName = 'CompactTooltipBaseUi';
+  const resolvedBoth = resolveWith({ JG: compact241, qzb: legacyBaseUi });
+  assert.equal(resolvedBoth.names.Sy, 'qzb');
+  assert.equal(resolvedBoth.bindings.Sy, legacyBaseUi);
+
+  // Ambiguous CompactTooltipBaseUi must still fail instead of silently falling back
+  const legacyDup = () => 'tip-legacy-dup'; legacyDup.displayName = 'CompactTooltipBaseUi';
+  assert.throws(() => resolveWith({ a: legacyBaseUi, b: legacyDup, JG: compact241 }), /Antigravity compatibility: Sy \(a,b\)/);
+
+  // Ambiguous CompactTooltip when CompactTooltipBaseUi is absent must fail
+  const compactDup = () => 'tip-241-dup'; compactDup.displayName = 'CompactTooltip';
+  assert.throws(() => resolveWith({ JG: compact241, KH: compactDup }), /Antigravity compatibility: Sy \(JG,KH\)/);
+
+  // Missing both must fail with Sy (missing)
+  assert.throws(() => resolveWith({}), /Antigravity compatibility: Sy \(missing\)/);
+});
+
+test('native-bindings resolves 2.41.0 localized sidebarItems via type:"show-more" and prefers legacy See all ( when present', () => {
+  const bindingsSource = readFileSync(new URL('../lib/native-bindings.js', import.meta.url), 'utf8');
+  const resolveWith = extraGlobals => {
+    const Sy = () => null; Sy.displayName = 'CompactTooltipBaseUi';
+    const ctx = vm.createContext({
+      React: {},
+      createFileRoute: () => opts => opts,
+      HC: () => ({ defaultOpen: 1, matchTriggerWidth: 1, disableMobileSheet: 1 }),
+      IC: () => ({ startDragTracking: 1, tag: 'popover-trigger-element', asChild: 1 }),
+      JC: () => ({ scrollContainerClassName: 1, arrowNavigable: 1, matchTriggerWidth: 1 }),
+      KC: () => ({ asChild: 1, isMobile: 1, setIsOpen: 1 }),
+      GC: () => ({ tooltipPlace: 1, secondaryAction: 1, tag: 'main-row-trigger' }),
+      Uy: () => ({ paddingClassName: 1, computedAriaLabel: 1, asChild: 1 }),
+      XP: () => ({ onCheckedChange: 1, desc: 'aria-describedby', role:"switch" }),
+      UP: ({label: a}) => ({ rightElement: a, extraContent: 1, descriptionId: 1 }),
+      TP: () => 'agy-card bg-transparent rounded-xl border border-border overflow-hidden divide-y divide-border',
+      VP: () => ({ headerRight: 1, defaultCollapsed: 1, forceExpanded: 1 }),
+      dq: ({name: a}) => ({ cls: 'google-symbols', kind: 'Icon', a }),
+      k0: ({trigger: a}) => ({ triggerVisible: a, onCollapseComplete: 1, defaultExpanded: 1 }),
+      Sy,
+      kT: () => ({ ownsHighlight: 1, onHighlightExit: 1, onSearchQueryChange: 1 }),
+      lT: () => ({ asChild: 1, openOnHover: 1, closeDelay: 1, attr: "data-no-drag" }),
+      mT: () => ({ collisionBoundary: 1, pad: 1, alignOffset: 1, keepMounted: 1 }),
+      nT: () => ({ highlighted: 1, selected: 1, action: 1, description: 1, managedHighlight: 1 }),
+      HU: s => s.sourceTrajectoryStepInfo?.stepIndex,
+      Kc: x => x,
+      segmentFn: () => ({ getStepRendererConfig: 1, hasBeenCollapsed: 1, leadingSteps: 1 }),
+      menuFn: function m(a,{onRenameClick:b}) { return { b, onRestoreClick: 1, onCreateGroup: 1 }; },
+      Proto: { CascadeConfigSchema: {} },
+      Wb: x => { const o = Object.create(null); o.$typeName=x.members+'oneof'; return o; },
+      IJ: s => { const x = {}; x._dirtyElements=1; x._dirtyLeaves=1; x._parsed=!0; return JSON.parse(s); },
+      LN: s => JSON.stringify({ version:1, singleParagraph: s, type:"root" }),
+      ...extraGlobals
+    });
+    vm.runInContext(`resolveFn = function(checkpointConfig=void 0){ const x=Kc(Proto.CascadeConfigSchema, checkpointConfig); return { lookupCustomModelInfo: x, customModelInfoOverride: 1 }; };`, ctx);
+    vm.runInContext(bindingsSource, ctx);
+    return ctx.__agyResolveNativeBindings([]);
+  };
+
+  // 2.41.0: hardcoded 'See all (' replaced by i18n helper while keeping onlyShowFirstFewConvos, show-more-, and type:"show-more"
+  const sidebar241 = function ndd({ onlyShowFirstFewConvos: p }) { return p ? { type:"show-more", id: `show-more-a` } : null; };
+  const resolved241 = resolveWith({ ndd: sidebar241 });
+  assert.equal(resolved241.names.sidebarItems, 'ndd');
+  assert.equal(resolved241.bindings.sidebarItems, sidebar241);
+
+  // Legacy 'See all (' style is preferred when both exist
+  const legacySidebar = function oldSb({ onlyShowFirstFewConvos: p }) { return p ? { type:"show-more", id: `show-more-a`, label: 'See all (5)' } : null; };
+  const resolvedBoth = resolveWith({ ndd: sidebar241, oldSb: legacySidebar });
+  assert.equal(resolvedBoth.names.sidebarItems, 'oldSb');
+  assert.equal(resolvedBoth.bindings.sidebarItems, legacySidebar);
+
+  // Ambiguous matches degrade gracefully without throwing
+  const sidebarDup = function ndd2({ onlyShowFirstFewConvos: p }) { return p ? { type:"show-more", id: `show-more-b` } : null; };
+  const resolvedDup = resolveWith({ ndd: sidebar241, ndd2: sidebarDup });
+  assert.equal(resolvedDup.bindings.sidebarItems, undefined);
+
+  // Absent sidebarItems stays optional without throwing
+  const resolvedNone = resolveWith({});
+  assert.equal(resolvedNone.bindings.sidebarItems, undefined);
 });
 
 test('overview mounts both progress and overviewQuota in stable order without insertBefore ping-pong', async () => {
@@ -4919,7 +5054,7 @@ test('accounts.syncActive switchMismatch surfaces a clear error toast without mi
   await env.refreshAccountQuotas('acct-old');
   const enToast = toasts.find(t => t.tag === 'agy-account-switch-mismatch');
   assert.ok(enToast);
-  assert.equal(enToast.message, 'Account switch failed: logged in as another account. Please re-login the target account.');
+  assert.equal(enToast.message, 'You’re still signed in to a different account. Powertools marked the saved credentials for the selected account as invalid. Sign in to the selected account again.');
   assert.doesNotMatch(enToast.message, /[\u00b7\u2022\u2027\u30fb]/);
 
   p.context.__agyPowertools.dispose();
@@ -8424,7 +8559,7 @@ test('MultiDeviceSyncSection skips loadSyncStatus while disabled, loads on deman
   collectByType(modelStatsTable, 'th', thNodes);
   assert.deepEqual(
     thNodes.map(th => collectText(th).trim()),
-    ['模型', '请求次数', 'Token', '缓存命中', '费用', 'Avg TTFT', '平均速度', '峰值速度']
+    ['Model', '请求次数', 'Token', '缓存命中', '费用', 'Avg TTFT', '平均速度', '峰值速度']
   );
   const ttftCells = collectAllByTestId(modelStatsTable, 'agy-model-avg-ttft');
   assert.deepEqual(ttftCells.map(td => collectText(td).trim()), ['0.4s', '0.5s']);
@@ -15571,7 +15706,7 @@ test('Issue #285: ComposerQuotaDetails renders weekly linear-pace tick mark and 
   assert.ok(enText.includes('+13% surplus'));
   assert.ok(enText.includes('Avg 21%/day left'));
   assert.ok(enText.includes('Lasts until reset'));
-  assert.ok(enText.includes('41% ahead'));
+  assert.ok(enText.includes('41% over pace'));
   assert.ok(enText.includes('Est. 0.9d left'));
   assert.ok(enText.includes('Final day: 18% left'));
   assert.ok(enText.includes('Cycle started'));
@@ -18803,5 +18938,215 @@ test('disabling all composer and overview UI toggles unmounts residual ring, ove
   assert.equal(overviewRow.hasAttribute('data-pt-tip'), false);
   assert.equal(overviewRow.hasAttribute('data-agy-native-title'), false);
 
+  p.context.__agyPowertools.dispose();
+});
+
+test('ComposerWorkingBeam resets box on collapse, pauses offscreen, and honors animationFps throttle + blur pause', async () => {
+  const p = page(true);
+  const docListeners = new Map();
+  const winListeners = new Map();
+  const addTo = (map, type, fn) => { if (!map.has(type)) map.set(type, new Set()); map.get(type).add(fn); };
+  const removeFrom = (map, type, fn) => { map.get(type)?.delete(fn); };
+  p.document.hidden = false;
+  let focused = true;
+  p.document.hasFocus = () => focused;
+  p.document.getAnimations = () => [];
+  const origDocAdd = p.document.addEventListener;
+  p.document.addEventListener = (type, fn, opts) => { addTo(docListeners, type, fn); origDocAdd?.(type, fn, opts); };
+  p.document.removeEventListener = (type, fn) => removeFrom(docListeners, type, fn);
+  p.context.__agyPlatform = 'darwin';
+  p.context.createMotionController = createMotionController;
+  p.context.performance = globalThis.performance;
+  p.context.window = {
+    addEventListener: (type, fn) => addTo(winListeners, type, fn),
+    removeEventListener: (type, fn) => removeFrom(winListeners, type, fn)
+  };
+  p.context.innerWidth = 1920;
+  p.context.innerHeight = 1080;
+
+  let roCb = null;
+  p.context.ResizeObserver = class {
+    constructor(cb) { roCb = cb; }
+    observe() {}
+    disconnect() {}
+  };
+  let ioCb = null;
+  let ioDisconnected = false;
+  p.context.IntersectionObserver = class {
+    constructor(cb) { ioCb = cb; }
+    observe() {}
+    disconnect() { ioDisconnected = true; }
+  };
+
+  const rafQueue = new Map();
+  let nextRaf = 1;
+  p.context.requestAnimationFrame = cb => { const id = nextRaf++; rafQueue.set(id, cb); return id; };
+  p.context.cancelAnimationFrame = id => { rafQueue.delete(id); };
+
+  let glClears = 0;
+  const mockGl = {
+    VERTEX_SHADER: 1, FRAGMENT_SHADER: 2, COMPILE_STATUS: 3, LINK_STATUS: 4,
+    ARRAY_BUFFER: 5, STATIC_DRAW: 6, FLOAT: 7, COLOR_BUFFER_BIT: 8, TRIANGLE_STRIP: 9,
+    createShader: () => ({}), shaderSource() {}, compileShader() {}, getShaderParameter: () => true, deleteShader() {},
+    createProgram: () => ({}), attachShader() {}, linkProgram() {}, getProgramParameter: () => true, deleteProgram() {},
+    createBuffer: () => ({}), bindBuffer() {}, bufferData() {}, deleteBuffer() {},
+    getAttribLocation: () => 0, enableVertexAttribArray() {}, vertexAttribPointer() {}, useProgram() {},
+    getUniformLocation: (_prog, name) => name, viewport() {}, uniform2f() {}, uniform1f() {}, uniform4fv() {}, uniform1i() {},
+    clearColor() {},
+    clear() { glClears++; },
+    drawArrays() {}
+  };
+  const mockCanvas = { width: 0, height: 0, isConnected: true, getContext: () => mockGl, addEventListener() {}, removeEventListener() {} };
+
+  let cardRect = { width: 640, height: 104, top: 800, left: 100, bottom: 904, right: 740 };
+  const card = {
+    children: [],
+    isConnected: true,
+    firstChild: null,
+    getBoundingClientRect: () => cardRect,
+    insertBefore(node) { node.isConnected = true; this.children.push(node); }
+  };
+  const model = {
+    isConnected: true,
+    textContent: 'Gemini 4 Neon',
+    parentElement: { children: [], insertBefore() {} },
+    nextSibling: null,
+    closest: sel => sel === '.surface-composer-card' ? card : null
+  };
+  p.context.getComputedStyle = () => ({ borderRadius: '20px', display: 'flex', color: 'rgb(66, 133, 244)' });
+  p.context.React.createElement = (type, props, ...children) => ({ type, props: props || {}, children });
+  p.context.React.Fragment = 'fragment';
+  p.context.React.useId = () => ':r-beam-throttle:';
+  p.context.__agyNativeAdapter.wrap = el => el;
+  const renderedTrees = [];
+  p.context.ReactDOM = {
+    createRoot(mount) {
+      return {
+        render(tree) { if (mount.dataset?.agyPowertoolsRoot === 'quota-halo') renderedTrees.push(tree); },
+        unmount() {}
+      };
+    }
+  };
+  p.document.querySelectorAll = sel => sel === '[data-testid="model-selector-trigger"]' ? [model] : [];
+  p.context.__agyNativeAdapter.composerCascadeId = () => 'conv-beam-throttle';
+  p.context.__agyNativeAdapter.executionState = cid => ({ conversationId: cid, status: 2, notFullyIdle: true });
+  p.context.__agyInitialSettings = { enabled: true, composerWorkingBeam: true, animationFps: 15 };
+  p.context.__agyPowertoolsHost = raw => {
+    const req = JSON.parse(raw);
+    queueMicrotask(() => p.context.__agyPowertoolsReceive(req.id, req.method === 'settings.get' ? p.context.__agyInitialSettings : {}));
+  };
+  vm.runInContext(source, p.context);
+  await new Promise(r => setTimeout(r, 20));
+
+  const timerQueue = new Map();
+  let nextTimer = 1;
+  const origSetTimeout = p.context.setTimeout;
+  const origClearTimeout = p.context.clearTimeout;
+  p.context.setTimeout = (cb, ms) => { const id = nextTimer++; timerQueue.set(id, { cb, ms }); return id; };
+  p.context.clearTimeout = id => { timerQueue.delete(id); };
+
+  const haloTree = renderedTrees.at(-1);
+  const refs = [];
+  let refIdx = 0;
+  const states = [];
+  let stateIdx = 0;
+  const pendingEffects = [];
+  p.context.React.useRef = init => {
+    const i = refIdx++;
+    if (!(i in refs)) refs[i] = { current: init };
+    return refs[i];
+  };
+  p.context.React.useState = init => {
+    const i = stateIdx++;
+    if (!(i in states)) states[i] = typeof init === 'function' ? init() : init;
+    return [states[i], v => { states[i] = typeof v === 'function' ? v(states[i]) : v; }];
+  };
+  p.context.React.useEffect = fn => { pendingEffects.push(fn); };
+
+  // First render sets box to 640x104
+  haloTree.type(haloTree.props);
+  pendingEffects.splice(0).forEach(fn => fn());
+  refIdx = 0; stateIdx = 0;
+  const haloOut = haloTree.type(haloTree.props);
+  const beamEl = (Array.isArray(haloOut.children) ? haloOut.children : [haloOut.children]).find(c => c && typeof c.type === 'function');
+  assert.ok(beamEl, 'ComposerWorkingBeam must mount while composer is visible');
+
+  // Collapsing composer to 0x0 must reset box and unmount beam rather than keeping stale dimensions
+  cardRect = { width: 0, height: 0, top: 0, left: 0, bottom: 0, right: 0 };
+  roCb?.();
+  refIdx = 0; stateIdx = 0;
+  assert.equal(haloTree.type(haloTree.props), null, 'collapsed composer must reset box and unmount beam');
+
+  // Restore size and mount ComposerWorkingBeam directly to verify IO offscreen pause & 15fps blur pause
+  cardRect = { width: 640, height: 104, top: 800, left: 100, bottom: 904, right: 740 };
+  roCb?.();
+  refs.length = 0; states.length = 0; refIdx = 0; stateIdx = 0; pendingEffects.length = 0;
+  const canvasNode = beamEl.type(beamEl.props);
+  canvasNode.props.ref.current = mockCanvas;
+  const cleanups = [];
+  for (const fn of pendingEffects.splice(0)) {
+    const cleanup = fn();
+    if (typeof cleanup === 'function') cleanups.push(cleanup);
+  }
+  assert.equal(rafQueue.size, 1, 'initial 15fps motion frame should be scheduled while focused and visible');
+
+  // Offscreen via IntersectionObserver pauses and clears canvas
+  const clearsBefore = glClears;
+  ioCb?.([{ isIntersecting: false, intersectionRatio: 0 }]);
+  assert.equal(rafQueue.size, 0, 'offscreen element must cancel scheduled RAF');
+  assert.equal(timerQueue.size, 0, 'offscreen element must not schedule timers');
+  assert.ok(glClears > clearsBefore, 'offscreen pause must clear WebGL canvas');
+
+  // Coming back into viewport while unfocused with animationFps=15 must stay paused (0fps)
+  focused = false;
+  ioCb?.([{ isIntersecting: true, intersectionRatio: 1 }]);
+  assert.equal(rafQueue.size, 0, 'unfocused window with animationFps>0 must not run RAF');
+  assert.equal(timerQueue.size, 0, 'unfocused window with animationFps>0 must pause completely instead of 20fps blur timer');
+
+  // Refocusing immediately resumes motion-throttled rendering
+  focused = true;
+  for (const fn of [...(winListeners.get('focus') || [])]) fn();
+  assert.equal(rafQueue.size, 1, 'refocusing visible composer must resume rendering');
+
+  // Batched IntersectionObserver entries [true, false] must use latest entry and pause
+  const clearsBeforeBatch = glClears;
+  ioCb?.([{ isIntersecting: true, intersectionRatio: 1 }, { isIntersecting: false, intersectionRatio: 0 }]);
+  assert.equal(rafQueue.size, 0, 'batched IO [true, false] must cancel RAF');
+  assert.ok(glClears > clearsBeforeBatch, 'batched IO [true, false] must clear WebGL canvas');
+
+  // Edge contact (isIntersecting=true, intersectionRatio=0) must resume cleanly
+  ioCb?.([{ isIntersecting: true, intersectionRatio: 0 }]);
+  assert.equal(rafQueue.size, 1, 'edge-contact IO entry must resume rendering');
+
+  // Dynamic FPS switch 15 -> 0 while focused must cancel motion callback and never fork duplicate RAF loops
+  p.context.__agyPowertools.setAnimationFps(0);
+  for (const fn of [...(winListeners.get('resize') || [])]) fn();
+  assert.equal(rafQueue.size, 1, 'switching 15 -> 0 must leave exactly one RAF queued');
+  let simTime = 100;
+  for (let step = 0; step < 4; step++) {
+    const callbacks = [...rafQueue.values()];
+    rafQueue.clear();
+    assert.equal(callbacks.length, 1, `frame ${step} must not fork duplicate loops`);
+    simTime += 16;
+    for (const cb of callbacks) cb(simTime);
+  }
+  assert.equal(rafQueue.size, 1, 'single loop must remain queued after 4 frames');
+
+  // Dynamic FPS switch 0 -> 15 while unfocused must immediately cancel the pending 50ms blur timer
+  const blurTimers = () => [...timerQueue.values()].filter(t => t.ms === 50);
+  focused = false;
+  for (const fn of [...(winListeners.get('blur') || [])]) fn();
+  assert.equal(blurTimers().length, 1, 'unfocused 0fps should schedule 50ms blur timer');
+  p.context.__agyPowertools.setAnimationFps(15);
+  refIdx = 0; stateIdx = 0; pendingEffects.length = 0;
+  beamEl.type(beamEl.props);
+  for (const fn of pendingEffects.splice(0)) fn();
+  assert.equal(blurTimers().length, 0, 'switching 0 -> 15 while unfocused must immediately cancel pending blur timer');
+  assert.equal(rafQueue.size, 0, 'unfocused 15fps must stay paused');
+
+  for (const fn of cleanups) fn();
+  assert.equal(ioDisconnected, true);
+  p.context.setTimeout = origSetTimeout;
+  p.context.clearTimeout = origClearTimeout;
   p.context.__agyPowertools.dispose();
 });

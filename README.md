@@ -8,7 +8,7 @@
     <a href="https://github.com/WhiteBr1ck/agy-powertools/releases"><img src="https://img.shields.io/github/v/release/WhiteBr1ck/agy-powertools?label=Release&color=2563eb" height="20" alt="Release" /></a>
     <a href="https://github.com/WhiteBr1ck/agy-powertools/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhiteBr1ck/agy-powertools/ci.yml?label=CI" height="20" alt="CI" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/WhiteBr1ck/agy-powertools?label=License&color=16a34a" height="20" alt="MIT License" /></a>
-    <img src="https://img.shields.io/badge/Antigravity-2.33--2.40%2B-0f172a" height="20" alt="Antigravity 2.33-2.40+" />
+    <img src="https://img.shields.io/badge/Antigravity-2.33--2.41%2B-0f172a" height="20" alt="Antigravity 2.33-2.41+" />
     <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933" height="20" alt="Node.js >= 22.13" />
     <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WSL2-475569" height="20" alt="Platform" />
   </p>
@@ -318,6 +318,13 @@ sh ./install.sh
 
 ## 更新日志
 
+### v2.20.7
+
+**问题修复**
+- **native** 适配 Antigravity 2.41.0 与 2.41.1，修复升级后悬浮提示与侧栏对话列表入口失效、插件界面无法加载的问题 (#648, #660, PR #651, PR #653)
+- **stability** 遇到版本不兼容时停止后台反复重装界面脚本，避免插件界面无法加载后导致客户端内存持续上涨甚至崩溃 (#661, PR #662)
+- **perf** 输入框流光边框在面板收起、滚动移出视野或窗口失焦时暂停渲染，并按设定的动画帧率限频以降低 GPU 占用 (#625)
+
 ### v2.20.6
 
 **新功能**
@@ -346,13 +353,13 @@ sh ./install.sh
 - **translation** 清空翻译缓存后，先前发出的请求不再写回旧译文 (#578)
 - **ui** 修复底栏数字跳动和侧栏流光未跟随主题色的问题，统一统计弹窗与原生菜单的字号 (#569, #596, #601)
 
+<details>
+<summary>v2.20.4 / v2.20.0</summary>
+
 ### v2.20.4
 
 **问题修复**
 - **native** 适配 Antigravity 2.40.0，修复升级后插件界面不出现、一直卡在「等待 Antigravity 窗口」的问题（#573，PR #591）
-
-<details>
-<summary>v2.20.3 / v2.20.0</summary>
 
 ### v2.20.3
 

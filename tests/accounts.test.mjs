@@ -808,6 +808,7 @@ test('AccountSwitcher, Quotas, and Settings implement master switch risk warning
   assert.equal(popText.includes('刷新全部额度'), false);
   assert.equal(popText.includes('切换账号'), false);
   assert.equal(popText.includes('5H 限额'), false);
+  assert.equal(popText.includes('5 小时限额'), false);
   assert.equal(popText.includes('实时同步'), false);
   assert.equal(popText.includes('已重置'), false);
   assert.equal(listUi.find(swTree, 'agy-account-row-acct-3').props.disabled, true);
@@ -3526,7 +3527,7 @@ test('v2.17.2 UI: Progress supports failed/skipped & stops spinning when idle, N
     {
       lang: 'en',
       state: { circuitOpen: true },
-      expected: 'Auto-relaunch paused after repeated failures (circuit open). Check your proxy and click Relaunch below to recover.'
+      expected: 'Auto-relaunch paused after repeated failures. Check your proxy and click Relaunch below to resume.'
     },
     {
       lang: 'zh-CN',
@@ -4014,7 +4015,7 @@ test('Issue #135 Settings renders pasteCollapse toggle and subordinate threshold
   const enRowText = `${enUi.collectText(enRow)} ${enRow.props.description || ''}`;
   const enDrawerText = enUi.collectText(enUi.find(enTree, 'agy-setting-row-pasteCollapseThreshold'));
   assert.ok(enRowText.includes('Auto-attach long pasted text'));
-  assert.ok(enRowText.includes('local PowerTools data directory'));
+  assert.ok(enRowText.includes('local Powertools data directory'));
   assert.ok(enRowText.includes('up to 32 MiB'));
   assert.ok(enDrawerText.includes('Threshold'));
   assert.ok(enDrawerText.includes('2,000 chars'));
@@ -8611,7 +8612,7 @@ test('A mismatch offers to restore the current window account and shows exactly 
   const qui = createPanelHarness(quarantinedStore, { language: 'en' }, { capabilities: pair[0] });
   const quarantinePanel = qui.renderQuotas();
   const banner = qui.collectText(qui.find(quarantinePanel, 'agy-credential-mismatch'));
-  assert.match(banner, /quarantined automatically.*sign in again.*other@example\.com/);
+  assert.match(banner, /automatically quarantined.*sign in again.*other@example\.com/);
   qui.find(quarantinePanel, 'agy-switch-account-other').props.onClick();
   assert.ok(qui.find(qui.renderQuotas(), 'agy-add-account-dialog'));
 });
@@ -9496,10 +9497,10 @@ test('Issue #422: Settings renders externalAllowModelOverride toggle under Exter
 
 test('account switch failure reasons propagate from relaunch-ack to credentialMismatch banners across all locales', async () => {
   const cases = [
-    ['credential-writers-still-running', '外部凭据进程', 'external credential writer'],
+    ['credential-writers-still-running', '外部凭据进程', 'another process may update your credentials'],
     ['profile-cleanup-failed', 'app_storage.json', 'app_storage.json'],
     ['elevated-process-running', '管理员权限', 'Administrator'],
-    ['credential-readback-mismatch', '校验不一致', 'readback verification']
+    ['credential-readback-mismatch', '校验不一致', 'could not verify the credentials']
   ];
 
   for (const [reason, zhSnippet, enSnippet] of cases) {
@@ -9605,10 +9606,10 @@ test('account switch failure reasons propagate from relaunch-ack to credentialMi
   }
 
   const newKeys = [
-    'Last account switch was aborted because an external credential writer (such as agy CLI or another editor extension language_server) was still running. Close it and retry',
-    'Last account switch could not update app_storage.json or credential scope files because another process locked them. Close the conflicting tool and retry',
-    'Last account switch was aborted because an elevated Administrator Antigravity or language_server process could not be closed. Exit it manually and retry',
-    'Last account switch failed credential readback verification (likely overwritten by an external CLI or tool). Close conflicting tools and retry'
+    'Powertools stopped the account switch because another process may update your credentials. Close the process (for example, the agy CLI or another editor’s language_server) and try again.',
+    'Powertools could not switch accounts because another process locked app_storage.json or the credential scope files. Close the application using those files and try again.',
+    'Powertools could not close Antigravity or language_server because it was running as Administrator. Close it manually and try switching accounts again.',
+    'Powertools could not verify the credentials it just saved. Another tool may have overwritten them. Close any tools that manage these credentials and try again.'
   ];
   for (const lang of SUPPORTED_LANGUAGES) {
     if (lang === 'en' || lang === 'zh-CN' || lang === 'zh-TW') continue;
