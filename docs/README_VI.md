@@ -318,6 +318,25 @@ Các tiện ích dưới đây do tác giả cộng đồng duy trì và phát h
 
 ## Lịch sử phiên bản
 
+### v2.20.8
+
+**Tính năng mới**
+- **ui** Hiển thị thống kê từng lượt (thời gian, token và tốc độ) ở cuối mỗi phản hồi trong khung trò chuyện phụ `/btw` (PR #628)
+
+**Sửa lỗi**
+- **update** Cho phép tiến trình nền tự kiểm tra và cài đặt bản cập nhật tương thích cùng phiên bản chính khi bản nâng cấp ứng dụng gây lỗi tương thích giao diện, kèm giãn cách giới hạn tần suất và chống lặp phiên bản đã hoàn nguyên (PR #667)
+- **ui** Ngăn lớp phủ Tổng quan bên phải tự động bật lên khi chuyển đổi giữa các cửa sổ hẹp hoặc chia đôi (#654, PR #664)
+- **sidebar** Sửa lỗi giới hạn số cuộc trò chuyện mỗi dự án ở thanh bên không có tác dụng hoặc không tìm thấy trên giao diện đã dịch, đồng thời đặt lại các nhóm đang mở khi thay đổi giới hạn (#671, PR #674)
+- **ssh** Tải tài nguyên giao diện theo từng phần qua SSH và WSL2 trong khi vẫn giữ nguyên lỗi gốc, đồng thời gộp các yêu cầu thống kê từ xa chạy song song để giảm độ trễ (#636, #672, PR #686)
+- **wsl** Mở đúng đường dẫn WSL2 bằng Windows Explorer khi dùng "Hiển thị trong thư mục" (#650)
+- **windows** Quét thêm lối tắt trong màn hình nền được chuyển hướng, thư mục dùng chung và khởi động, chỉ gỡ các tham số do Powertools thêm khi khôi phục và tự sửa môi trường kích hoạt tác nhân phụ (#547, PR #629, PR #690)
+- **macos** Không nhận nhầm cửa sổ máy tính cục bộ kế thừa biến môi trường SSH từ terminal là phiên SSH từ xa (PR #663)
+- **subagents** Khôi phục cơ chế tự động thử lại trường giới hạn token đầu ra cho các nhà cung cấp tương thích OpenAI khi chưa cấu hình cố định (#680, PR #683)
+- **translation** Hủy ngay các yêu cầu song song còn lại khi một lượt dịch tóm tắt AI hàng loạt bị lỗi, đồng thời đếm đúng mọi chữ cái Unicode cho tiêu đề tiếng Thái, Ả Rập và Hy Lạp (#681, PR #684)
+- **sync** Sửa lỗi lọc thư mục ACP ngoài tùy chỉnh khi đồng bộ nhiều thiết bị, đặt lại thời gian chờ làm mới thủ công, xung đột khi dừng và gắn lại cũng như lỗi dọn thư mục không rỗng trên Windows (#682, PR #685)
+- **i18n** Làm rõ các nhãn tiếng Trung dễ nhầm trong menu worktree và hội thoại, trau chuốt tiếng Anh và sửa chuỗi dự phòng cùng dạng số nhiều (PR #641, PR #642)
+- **perf** Giải phóng các nút đo thời gian không còn gắn trên trang và gộp các lần làm mới vùng chat liên tiếp để giảm giật lag và tăng bộ nhớ khi trò chuyện dài (#678)
+
 ### v2.20.7
 
 **Sửa lỗi**
@@ -340,6 +359,9 @@ Các tiện ích dưới đây do tác giả cộng đồng duy trì và phát h
 - **windows** Sửa lỗi phát hiện tiến trình khi tên người dùng Windows chứa ký tự không phải ASCII hoặc dấu ngoặc (#606, #615)
 - **privacy** Che giấu thêm tiêu đề xác thực Basic và khóa truy cập bí mật (#570, #571)
 
+<details>
+<summary>v2.20.5 / v2.20.0</summary>
+
 ### v2.20.5
 
 **Sửa lỗi**
@@ -352,9 +374,6 @@ Các tiện ích dưới đây do tác giả cộng đồng duy trì và phát h
 - **usage** Tính cả phiên từ phiên bản Orca mới, sửa tên mô hình cũ và chi tiết sử dụng (#583, #598, #599)
 - **translation** Các yêu cầu dịch đang chạy không còn ghi lại kết quả sau khi xóa bộ nhớ đệm (#578)
 - **ui** Giữ ổn định vị trí các số ở thanh dưới, dùng màu chủ đề cho thanh bên và đồng bộ cỡ chữ thống kê với trình đơn gốc (#569, #596, #601)
-
-<details>
-<summary>v2.20.4 / v2.20.0</summary>
 
 ### v2.20.4
 

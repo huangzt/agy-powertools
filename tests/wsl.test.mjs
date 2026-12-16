@@ -502,6 +502,9 @@ test('startNativeIntegration falls back to WSL2 CDP bridge when direct loopback 
   let bridgeClosed = false;
   let connectedEndpoint = '';
   let discoverOpts = null;
+  const bundleSource = 'ab😀cd';
+  const bundleCalls = [];
+  let releasedObjectId = '';
   const stop = startNativeIntegration({
     parseSessionData: () => ({ conversationId: 'conv-wsl', turns: [], requests: [] }),
     portFile,
@@ -522,9 +525,30 @@ test('startNativeIntegration falls back to WSL2 CDP bridge when direct loopback 
       return {
         socket: { addEventListener() {}, close() {} },
         onEvent() {},
-        async send(method) {
+        async send(method, params = {}) {
           if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'f1' } } };
-          if (method === 'Runtime.evaluate') return { result: { value: { ua: 'Antigravity/2.34.0', isHub: true, sshKind: '', sshHost: '', title: 'Main - Antigravity' } } };
+          if (method === 'Runtime.evaluate' && params.expression?.includes('const isHub=')) {
+            return { result: { value: { ua: 'Antigravity/2.34.0', isHub: true, sshKind: '', sshHost: '', title: 'Main - Antigravity' } } };
+          }
+          if (method === 'Runtime.evaluate' && params.expression?.startsWith('fetch(')) {
+            bundleCalls.push({ method, returnByValue: params.returnByValue, expression: params.expression });
+            return params.returnByValue
+              ? { result: { value: { status: 200, source: bundleSource, headers: {} } } }
+              : { result: { objectId: 'wsl-bundle-object' } };
+          }
+          if (method === 'Runtime.callFunctionOn') {
+            const argumentValues = (params.arguments || []).map(arg => arg.value);
+            bundleCalls.push({ method, objectId: params.objectId, argumentValues });
+            if (!params.arguments) return { result: { value: { status: 200, headers: { etag: '"wsl"' }, length: bundleSource.length } } };
+            const [start, end] = argumentValues;
+            return { result: { value: bundleSource.slice(start, end) } };
+          }
+          if (method === 'Runtime.releaseObject') {
+            bundleCalls.push({ method, objectId: params.objectId });
+            releasedObjectId = params.objectId;
+            return {};
+          }
+          if (method === 'Runtime.evaluate') return { result: { value: true } };
           if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: 's1' };
           return {};
         }
@@ -540,6 +564,16 @@ test('startNativeIntegration falls back to WSL2 CDP bridge when direct loopback 
     await stop.ready;
     assert.equal(connectedEndpoint, `ws://127.0.0.1:${bridgeLocalPort}/devtools/page/win-hub-1`);
     assert.equal(discoverOpts?.preferFallback, true);
+    const bundle = await discoverOpts.fallbackFetch('https://127.0.0.1:41234', { 'If-None-Match': '"wsl"' });
+    assert.deepEqual(bundle, { status: 200, headers: { etag: '"wsl"' }, source: bundleSource });
+    const fetchCall = bundleCalls.find(call => call.method === 'Runtime.evaluate');
+    assert.equal(fetchCall?.returnByValue, false);
+    assert.ok(fetchCall.expression.includes('"mode":"same-origin"'));
+    assert.ok(fetchCall.expression.includes('"redirect":"error"'));
+    assert.ok(fetchCall.expression.includes('If-None-Match'));
+    assert.ok(bundleCalls.some(call => call.method === 'Runtime.callFunctionOn' && call.argumentValues.length === 0));
+    assert.ok(bundleCalls.some(call => call.method === 'Runtime.callFunctionOn' && call.argumentValues.length === 2));
+    assert.equal(releasedObjectId, 'wsl-bundle-object');
   } finally {
     await stop();
     await new Promise(resolve => dummyServer.close(resolve));
@@ -673,4 +707,16 @@ test('Issue #518: WSL2 with appendWindowsPath = false resolves cmd.exe, where.ex
     }
   });
   assert.equal(nodeRt.command, '/win/c/Program Files/nodejs/node.exe');
+});
+
+test('WSL conversion preserves UNC names and distinguishes drive roots from unmapped Linux paths', () => {
+  const path = '/home/dev/资料 #50%.txt';
+  const unc = String.raw`\\wsl.localhost\Ubuntu\home\dev\资料 #50%.txt`;
+  const calls = [];
+  const runSpawn = (...args) => { calls.push(args); return { status: 0, stdout: `${unc}\n` }; };
+  assert.equal(wslPathToWindows(path, { runSpawn }), unc);
+  assert.deepEqual(calls[0].slice(0, 2), ['wslpath', ['-w', path]]);
+  const missing = { runSpawn: () => { throw new Error('ENOENT'); }, readProcMounts: () => '' };
+  assert.equal(wslPathToWindows(path, missing), '');
+  assert.equal(wslPathToWindows('/mnt/d', missing), 'D:\\');
 });

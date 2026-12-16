@@ -318,6 +318,25 @@ Die folgenden Erweiterungen werden unabhängig von Community-Autoren gepflegt un
 
 ## Changelog
 
+### v2.20.8
+
+**Neue Funktionen**
+- **ui** Zeigt Statistiken pro Antwortrunde (Dauer, Token und Geschwindigkeit) am unteren Rand von `/btw`-Nebengesprächen an (PR #628)
+
+**Fehlerbehebungen**
+- **update** Ermöglicht es dem Hintergrunddienst, bei Inkompatibilität nach einem Client-Upgrade kompatible Updates derselben Hauptversion automatisch zu installieren, inklusive Rate-Limit-Abkühlung und Rollback-Schutz (PR #667)
+- **ui** Verhindert, dass sich das rechte Übersichts-Overlay beim Wechseln schmaler oder geteilter Fenster automatisch öffnet (#654, PR #664)
+- **sidebar** Behebt, dass Änderungen am Projekt-Chatlimit nicht greifen oder in lokalisierten Oberflächen fehlschlagen, und setzt geöffnete Projektgruppen bei Limitänderungen zurück (#671, PR #674)
+- **ssh** Lädt Frontend-Ressourcen über SSH und WSL2 in Blöcken, behält ursprüngliche Fehler bei und bündelt parallele Nutzungsabfragen mit engeren Zeitlimits (#636, #672, PR #686)
+- **wsl** Öffnet WSL2-Pfade über „Im Ordner anzeigen“ zuverlässig im Windows Explorer (#650)
+- **windows** Durchsucht umgeleitete Desktop-, Öffentliche und Autostart-Ordner nach Verknüpfungen, entfernt beim Wiederherstellen nur eigene Startparameter und repariert Subagent-Aufweckskripte (#547, PR #629, PR #690)
+- **macos** Verhindert, dass Desktop-Fenster mit geerbten SSH-Umgebungsvariablen aus dem Terminal als SSH-Remotesitzung eingestuft werden (PR #663)
+- **subagents** Stellt den automatischen Wechsel des Ausgabe-Token-Felds für OpenAI-kompatible Anbieter wieder her, sofern kein Feld fest vorgegeben ist (#680, PR #683)
+- **translation** Bricht parallele Anfragen bei einem Fehler in der KI-Batch-Übersetzung sofort ab und zählt alle Unicode-Buchstaben für thailändische, arabische und griechische Titel (#681, PR #684)
+- **sync** Behebt Filterfehler bei benutzerdefinierten ACP-Ordnern in der Mehrgeräte-Synchronisierung, Cooldown-Probleme beim Aktualisieren, Verbindungs-Wettläufe und Windows-Bereinigungsfehler bei Updates (#682, PR #685)
+- **i18n** Präzisiert missverständliche chinesische Worktree- und Chat-Menüeinträge, überarbeitet englische Texte und korrigiert Fallbacks sowie Pluralformen (PR #641, PR #642)
+- **perf** Gibt verwaiste Zeitmessungs-Elemente frei und bündelt häufige Chat-Ansichtsaktualisierungen gegen Ruckeln und Speicherzuwachs in langen Chats (#678)
+
 ### v2.20.7
 
 **Fehlerbehebungen**
@@ -340,6 +359,9 @@ Die folgenden Erweiterungen werden unabhängig von Community-Autoren gepflegt un
 - **windows** Behebt die Prozesserkennung, wenn der Windows-Benutzername Nicht-ASCII-Zeichen oder Klammern enthält (#606, #615)
 - **privacy** Schwärzt Basic-Authentifizierungsheader und geheime Zugriffsschlüssel (#570, #571)
 
+<details>
+<summary>v2.20.5 / v2.20.0</summary>
+
 ### v2.20.5
 
 **Fehlerbehebungen**
@@ -352,9 +374,6 @@ Die folgenden Erweiterungen werden unabhängig von Community-Autoren gepflegt un
 - **usage** Sitzungen neuer Orca-Versionen werden erfasst. Frühere Modellnamen und Nutzungsdetails werden korrekt angezeigt (#583, #598, #599)
 - **translation** Laufende Übersetzungen füllen den geleerten Cache nicht mehr auf (#578)
 - **ui** Stabile Zahlenbreiten in der Fußleiste, korrekte Akzentfarbe in der Seitenleiste und Menüschriftgröße für Statistiken (#569, #596, #601)
-
-<details>
-<summary>v2.20.4 / v2.20.0</summary>
 
 ### v2.20.4
 

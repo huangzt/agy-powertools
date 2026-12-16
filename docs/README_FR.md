@@ -318,6 +318,25 @@ Les extensions ci-dessous sont maintenues et publiées indépendamment par des a
 
 ## Historique des versions
 
+### v2.20.8
+
+**Nouveautés**
+- **ui** Affiche les statistiques par tour (durée, jetons et vitesse) au bas des réponses des discussions secondaires `/btw` (PR #628)
+
+**Corrections**
+- **update** Permet au service en arrière-plan de rechercher et d'installer une mise à jour compatible de même version majeure lorsqu'une mise à niveau du client rend l'interface incompatible, avec gestion du quota API et protection après restauration (PR #667)
+- **ui** Empêche l'ouverture automatique du panneau d'aperçu lors du changement de fenêtre en mode étroit ou scindé (#654, PR #664)
+- **sidebar** Corrige l'application de la limite de conversations par projet et la détection de la barre latérale localisée, en repliant les groupes ouverts lors du changement de limite (#671, PR #674)
+- **ssh** Récupère les ressources d'interface par blocs sur SSH et WSL2 en conservant l'erreur initiale, et regroupe les requêtes distantes concurrentes d'usage avec un délai maîtrisé (#636, #672, PR #686)
+- **wsl** Ouvre correctement les chemins WSL2 dans l'Explorateur Windows via « Afficher dans le dossier » (#650)
+- **windows** Analyse les raccourcis dans le Bureau redirigé, les dossiers publics et le dossier Démarrage, ne retire que les options ajoutées par Powertools et répare le script de réveil des sous-agents (#547, PR #629, PR #690)
+- **macos** Évite de classer à tort comme fenêtre SSH distante une fenêtre locale héritant de variables SSH du terminal (PR #663)
+- **subagents** Rétablit la bascule automatique du champ de limite de jetons de sortie pour les fournisseurs compatibles OpenAI lorsqu'il n'est pas défini explicitement (#680, PR #683)
+- **translation** Interrompt aussitôt les requêtes parallèles en cas d'échec d'une traduction IA par lot et compte correctement toutes les lettres Unicode pour les titres en thaï, arabe et grec (#681, PR #684)
+- **sync** Corrige le filtrage des dossiers ACP externes personnalisés, la réinitialisation du délai d'actualisation, les accès concurrents à l'arrêt et le nettoyage des répertoires non vides sous Windows (#682, PR #685)
+- **i18n** Clarifie les libellés chinois ambigus des menus worktree et conversation, affine l'interface anglaise et corrige les textes de secours ainsi que les pluriels (PR #641, PR #642)
+- **perf** Libère les nœuds de chronométrage détachés et regroupe les rafraîchissements répétés de la vue de chat afin de limiter les ralentissements et la hausse mémoire (#678)
+
 ### v2.20.7
 
 **Corrections**
@@ -340,6 +359,9 @@ Les extensions ci-dessous sont maintenues et publiées indépendamment par des a
 - **windows** Corriger la détection des processus lorsque le nom d'utilisateur Windows contient des caractères non ASCII ou des parenthèses (#606, #615)
 - **privacy** Masquer les en-têtes d'authentification Basic et les clés secrètes d'accès (#570, #571)
 
+<details>
+<summary>v2.20.5 / v2.20.0</summary>
+
 ### v2.20.5
 
 **Corrections**
@@ -352,9 +374,6 @@ Les extensions ci-dessous sont maintenues et publiées indépendamment par des a
 - **usage** Prise en compte des nouvelles sessions Orca et correction des noms de modèles et du détail de la consommation (#583, #598, #599)
 - **translation** Les traductions en cours ne remplissent plus le cache après sa suppression (#578)
 - **ui** Les chiffres du bas restent stables, la barre latérale suit la couleur du thème et les statistiques reprennent la taille du texte des menus natifs (#569, #596, #601)
-
-<details>
-<summary>v2.20.4 / v2.20.0</summary>
 
 ### v2.20.4
 

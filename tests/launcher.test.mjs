@@ -746,7 +746,7 @@ test('openLocalFile dispatches platform commands and blocks runnable Windows fil
     await openLocalFile(pathToFileURL(doc).href, { action: 'reveal', platform: 'win32', spawnProcess: fakeSpawn });
     await openLocalFile(pathToFileURL(commaFile).href, { action: 'reveal', platform: 'win32', spawnProcess: fakeSpawn });
     await openLocalFile(pathToFileURL(doc).href, { action: 'reveal', platform: 'darwin', spawnProcess: fakeSpawn });
-    await openLocalFile(pathToFileURL(doc).href, { action: 'reveal', platform: 'linux', spawnProcess: fakeSpawn });
+    await openLocalFile(pathToFileURL(doc).href, { action: 'reveal', platform: 'linux', env: {}, spawnProcess: fakeSpawn });
     await openLocalFile(pathToFileURL(script).href, { action: 'reveal', platform: 'win32', spawnProcess: fakeSpawn });
 
     assert.deepEqual(calls[0], { cmd: 'explorer.exe', args: [doc], opts: { detached: true, stdio: 'ignore' } });
@@ -2959,4 +2959,39 @@ test('Issues #444 & #453: inspector sidecar timestamps status logs and skips lau
   assert.match(mainSrc, /onStatus:\s*message\s*=>\s*console\.log\(`\[\$\{new Date\(\)\.toISOString\(\)\}\] \$\{message\}`\)/);
   assert.match(mainSrc, /const run = \(\) => \{\s*if \(settings\.get\(\)\.enabled === false\) return;/);
   assert.match(mainSrc, /onMissingDebugPort\(\) \{\s*if \(remoteSsh \|\| everConnectedDebugPort\) return;\s*const current = settings\.get\(\);\s*if \(current\.enabled === false\) return;\s*missingPortPolls\+\+;\s*scheduleHealLaunchers\(\);/);
+});
+
+test('WSL reveal selects files with Explorer and opens directories and drive roots directly', async () => {
+  const calls = [];
+  const options = {
+    action: 'reveal', platform: 'linux', env: { WSL_DISTRO_NAME: 'Ubuntu', PATH: '/untrusted' },
+    readProcMounts: () => 'C: /win/c drvfs rw 0 0',
+    exists: path => !path.endsWith(':12:3'), stat: path => ({ isDirectory: () => path.endsWith('/docs') }),
+    runSpawn: () => ({ status: 1 }),
+    spawnProcess(command, args, opts) {
+      calls.push([command, args, opts.shell]);
+      const child = new EventEmitter();
+      child.unref = () => {};
+      queueMicrotask(() => child.emit('spawn'));
+      return child;
+    }
+  };
+  const unc = String.raw`\\wsl.localhost\Ubuntu\home\dev\资料 #50%.txt`;
+  const result = await openLocalFile('file:///home/dev/资料%20%2350%25.txt:12:3', {
+    ...options, runSpawn: () => ({ status: 0, stdout: unc })
+  });
+  assert.equal(result.path, '/home/dev/资料 #50%.txt');
+  await openLocalFile('file:///mnt/d/a%20b.txt#L42', options);
+  await openLocalFile('file:///win/c/docs', options);
+  await openLocalFile('file:///mnt/d', options);
+  assert.deepEqual(calls, [`/select,${unc}`, '/select,D:\\a b.txt', 'C:\\docs', 'D:\\'].map(arg => [
+    '/win/c/Windows/explorer.exe', [arg], undefined
+  ]));
+  await assert.rejects(openLocalFile('file:///home/dev/a', options), /wslpath/);
+  await assert.rejects(openLocalFile('file:///mnt/d/a', { ...options, exists: p => !p.endsWith('.exe') }), /explorer.exe/);
+  await assert.rejects(openLocalFile('file:///mnt/d/a', { ...options, spawnProcess() {
+    const child = new EventEmitter();
+    queueMicrotask(() => child.emit('error', new Error('EACCES')));
+    return child;
+  } }), /WSL.*EACCES/);
 });

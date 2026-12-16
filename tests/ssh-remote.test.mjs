@@ -1425,3 +1425,101 @@ test('Issue #463: SSH non-interactive auth failures surface actionable ssh-agent
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+function dashboardHarness(t) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const requests = [];
+  const children = [];
+  const bridge = createRemoteTelemetryBridge({
+    maxStdoutBufferBytes: 1024,
+    spawnProcess() {
+      const child = new EventEmitter();
+      children.push(child);
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.send = msg => child.stdout.emit('data', `__AGY_PT__:${JSON.stringify(msg)}\n`);
+      child.stdin = { write(line) {
+        if (!line.startsWith('{')) return;
+        const req = JSON.parse(line);
+        requests.push({ ...req, reply: result => child.send({ type: 'res', id: req.id, result }) });
+      } };
+      queueMicrotask(() => child.send({ type: 'ready' }));
+      return child;
+    }
+  });
+  t.after(() => bridge.close());
+  return { bridge, requests, children, flush: () => new Promise(resolve => setImmediate(resolve)) };
+}
+
+test('SSH dashboard succeeds after 12s while state still times out at 8s', async t => {
+  const { bridge, requests, flush } = dashboardHarness(t);
+  const host = { host: 'box' };
+  const dashboard = bridge.dashboard(host);
+  const state = assert.rejects(bridge.state(host), /state 超时/);
+  await flush();
+  t.mock.timers.tick(8000);
+  await state;
+  t.mock.timers.tick(4000);
+  requests[0].reply({ rev: 'slow' });
+  assert.deepEqual(await dashboard, { rev: 'slow' });
+});
+
+test('SSH dashboard coalesces per connection and options, keeping force separate and the newest revision', async t => {
+  const { bridge, requests, flush } = dashboardHarness(t);
+  const host = { host: 'box' };
+  const options = { includeCli: true, includeT3Acp: true };
+  const normal = bridge.dashboard(host, options);
+  const duplicate = bridge.dashboard(host, { includeT3Acp: true, includeCli: true, force: false });
+  const force = bridge.dashboard(host, { ...options, force: true });
+  const others = [bridge.dashboard(host, { includeCli: false }), bridge.dashboard({ host: 'other' }, options),
+    bridge.dashboard({ ...host, configFile: process.execPath }, options), bridge.dashboard(host, { ...options, knownRev: 'v1' })];
+  await flush();
+  assert.equal(requests.length, 6);
+  assert.equal(requests[1].params.force, true);
+  requests[1].reply({ rev: 'new' });
+  await force;
+  requests[0].reply({ rev: 'old' });
+  assert.equal(await normal, await duplicate);
+  for (const req of requests.slice(2)) req.reply({ rev: 'other' });
+  await Promise.all(others);
+  const next = bridge.dashboard(host, options);
+  await flush();
+  assert.equal(requests.at(-1).params.knownRev, 'new');
+  requests.at(-1).reply({ unchanged: true, rev: 'new' });
+  assert.deepEqual(await next, { rev: 'new' });
+});
+
+test('SSH dashboard timeout suppresses immediate retries and discards late responses', async t => {
+  const { bridge, requests, flush } = dashboardHarness(t);
+  const host = { host: 'box' };
+  const expired = assert.rejects(bridge.dashboard(host), /dashboard 超时/);
+  await flush();
+  t.mock.timers.tick(23000);
+  await expired;
+  await assert.rejects(bridge.dashboard(host), /dashboard 超时/);
+  assert.equal(requests.length, 1);
+  t.mock.timers.tick(5000);
+  const retry = bridge.dashboard(host);
+  await flush();
+  requests[1].reply({ rev: 'fresh' });
+  await retry;
+  requests[0].reply({ rev: 'stale' });
+  const next = bridge.dashboard(host);
+  await flush();
+  assert.equal(requests[2].params.knownRev, 'fresh');
+  requests[2].reply({ unchanged: true, rev: 'fresh' });
+  assert.deepEqual(await next, { rev: 'fresh' });
+});
+
+for (const [failure, pattern] of [['crash', /exit 42/], ['auth', /免密认证失败.*Permission denied/], ['overflow', /输出缓冲区超限/]]) {
+  test(`SSH dashboard reports ${failure} to every waiting caller`, async t => {
+    const { bridge, children, requests, flush } = dashboardHarness(t);
+    const replies = [1, 2].map(() => assert.rejects(bridge.dashboard({ host: 'box' }), pattern));
+    await flush();
+    assert.equal(requests.length, 1);
+    if (failure === 'auth') children[0].stderr.emit('data', 'Permission denied (publickey)');
+    if (failure === 'overflow') children[0].stdout.emit('data', 'x'.repeat(1025));
+    else children[0].emit('close', 42);
+    await Promise.all(replies);
+  });
+}

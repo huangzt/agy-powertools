@@ -318,6 +318,25 @@ The extensions below are maintained and published independently by community aut
 
 ## Changelog
 
+### v2.20.8
+
+**Features**
+- **ui** Show per-turn stats (duration, tokens and speed) at the bottom of right-side `/btw` side-conversation replies (PR #628)
+
+**Bug Fixes**
+- **update** Allow the background sidecar to check and install same-major compatible updates when a client upgrade breaks UI injection, with rate-limit backoff and persistent rollback protection (PR #667)
+- **ui** Stop auto-opening the right Overview overlay when switching narrow or split windows (#654, PR #664)
+- **sidebar** Fix project conversation display limit changes not taking effect and localized sidebar lookup failures, resetting expanded project groups when the limit changes (#671, PR #674)
+- **ssh** Fetch frontend bundle resources in chunks over SSH and WSL2 while preserving initial errors, and coalesce concurrent remote usage requests with tighter timeouts (#636, #672, PR #686)
+- **wsl** Open WSL2 paths properly in Windows Explorer when using "Reveal in Folder" (#650)
+- **windows** Scan redirected Desktop, Public and Startup folders for Windows shortcuts, restore only launch flags added by Powertools, and self-heal Windows subagent wakeup hook environments (#547, PR #629, PR #690)
+- **macos** Avoid misclassifying desktop windows launched with inherited terminal SSH variables as remote SSH sessions (PR #663)
+- **subagents** Restore automatic retry for OpenAI-compatible output token limit fields when not explicitly configured (#680, PR #683)
+- **translation** Abort sibling requests immediately when an AI batch summary translation worker fails, and count all Unicode letters for Thai, Arabic and Greek titles (#681, PR #684)
+- **sync** Fix extra external ACP directory filtering in multi-device sync, peer refresh cooldown resets, shutdown/attach races and Windows non-empty directory cleanup during updates (#682, PR #685)
+- **i18n** Clarify ambiguous Chinese worktree and conversation menu labels, polish English UI copy, and fix fallback text and plural forms (PR #641, PR #642)
+- **perf** Release detached timing nodes and coalesce repeated chat view updates to reduce lag and memory growth in long chats (#678)
+
 ### v2.20.7
 
 **Bug Fixes**
@@ -340,6 +359,9 @@ The extensions below are maintained and published independently by community aut
 - **windows** Fix process detection when the Windows username contains non-ASCII characters or parentheses (#606, #615)
 - **privacy** Redact Basic authentication headers and secret access keys in logs and transcripts (#570, #571)
 
+<details>
+<summary>v2.20.5 / v2.20.0</summary>
+
 ### v2.20.5
 
 **Bug Fixes**
@@ -352,9 +374,6 @@ The extensions below are maintained and published independently by community aut
 - **usage** Include sessions from newer Orca versions and correct historical model names and usage details (#583, #598, #599)
 - **translation** Prevent pending translations from refilling a cleared cache (#578)
 - **ui** Keep footer numbers steady, follow the sidebar accent color and match statistics text to native menus (#569, #596, #601)
-
-<details>
-<summary>v2.20.4 / v2.20.0</summary>
 
 ### v2.20.4
 

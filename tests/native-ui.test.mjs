@@ -57,6 +57,34 @@ test('new-document injection waits for head and body and initializes exactly onc
   assert.equal(p.nodes.length, 1);
 });
 
+test('sidebar expansion survives initial settings and resets on later limit changes', async () => {
+  for (const [boot, persisted] of [[5, 5], [0, 5], [0, 0]]) {
+    const { context, document } = page(true);
+    context.__agyInitialSettings = { sidebarProjectLimit: boot };
+    let state = { onlyShowFirstFewConvos: { p1: false } };
+    const hook = { memoizedState: state, queue: { dispatch(update) { state = hook.memoizedState = update(state); } } };
+    const sidebar = { __reactFiber$sidebar: { memoizedState: hook } };
+    document.querySelector = selector => selector === '[role="navigation"][aria-label="Sidebar"]' ? sidebar : null;
+    vm.runInContext(readFileSync(new URL('../lib/native-client.js', import.meta.url), 'utf8'), context);
+    const { setEnabled, setSidebarProjectLimit } = context.__agyNativeAdapter;
+    context.__agyNativeAdapter = { wrap() {}, setEnabled, setSidebarProjectLimit };
+    let settingsId;
+    context.__agyPowertoolsHost = raw => {
+      const msg = JSON.parse(raw);
+      if (msg.method === 'settings.get') settingsId = msg.id;
+    };
+    vm.runInContext(source, context);
+    assert.equal(state.onlyShowFirstFewConvos.p1, false);
+    assert.ok(settingsId != null);
+    context.__agyPowertoolsReceive(settingsId, { sidebarProjectLimit: persisted });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(state.onlyShowFirstFewConvos.p1, false);
+    await context.__agyPowertools.syncSettings({ sidebarProjectLimit: 2 });
+    assert.deepEqual(Object.keys(state.onlyShowFirstFewConvos), []);
+    context.__agyPowertools.dispose();
+  }
+});
+
 test('already-loaded injection initializes without waiting and disposes cleanly', () => {
   const p = page(true);
   vm.runInContext(source, p.context);
@@ -1683,6 +1711,17 @@ test('userBubbleStrength updates CSS variables and readable foreground contrast,
   const panelsSrc = readFileSync(new URL('../lib/native-panels.js', import.meta.url), 'utf8');
   assert.ok(panelsSrc.includes('grid-auto-columns:72px'));
   assert.ok(panelsSrc.includes('width:72px;height:21px;padding:0 6px;border-radius:6px;font-size:11px;white-space:nowrap'));
+
+  response.isConnected = false;
+  p.document.querySelectorAll = () => [];
+  await p.context.__agyPowertools.syncSettings({ language: 'en' });
+  assert.equal(mainSpan.textContent, 'Worked for 8m 28s');
+  assert.equal(updSpan.textContent, '\u00b7 4 updates');
+  assert.equal(attrs.has('data-tooltip-id'), false);
+  response.isConnected = true;
+  p.document.querySelectorAll = sel => sel === '[data-testid="agent-response"]' ? [response] : [];
+  await p.context.__agyPowertools.syncSettings({ language: 'zh-CN' });
+  assert.equal(attrs.get('data-tooltip-id'), 'agy-completed-conv-worked-1');
 
   // Dispose restores both split worked-for spans and clears bubble CSS vars
   p.context.__agyPowertools.dispose();
@@ -5585,6 +5624,7 @@ test('PR #102 & macOS direct-launch RPCs: native-host guards quota attribution a
       portFile,
       dataDir,
       platform: 'darwin',
+      env: {},
       home: '/Users/demo',
       accountsStore: fakeAccounts,
       macLauncher: {
@@ -19149,4 +19189,159 @@ test('ComposerWorkingBeam resets box on collapse, pauses offscreen, and honors a
   p.context.setTimeout = origSetTimeout;
   p.context.clearTimeout = origClearTimeout;
   p.context.__agyPowertools.dispose();
+});
+
+test('Issue #654: keepOverviewOpen skips auto-opening Overview in overlay/dropdown modes and preserves docked intent across narrow chats', async () => {
+  const p = page(true);
+  let env = null;
+  const stored = { enabled: true, keepOverviewOpen: true, pinOverview: false, keepTurnOutline: false, language: 'zh-CN' };
+  const routerListeners = new Map();
+  const calls = { overlay: [], dropdown: [], toggle: [], breakpoint: [] };
+
+  const makePanel = (id, overrides = {}) => {
+    const state = {
+      cascadeId: id,
+      presentation: 'panel',
+      breakpoint: 'medium',
+      hasContent: true,
+      hydrated: true,
+      isOpen: true,
+      overlayOpen: false,
+      isPanelVisible: true,
+      setBreakpoint(bp, targetId) {
+        calls.breakpoint.push({ bp, id: targetId });
+        state.breakpoint = bp;
+        state.isPanelVisible = bp !== 'small' && state.isOpen;
+      },
+      setOverlayOpen(v) {
+        calls.overlay.push({ id: state.cascadeId, v });
+        state.overlayOpen = v;
+      },
+      setDropdownOpen(v) {
+        calls.dropdown.push({ id: state.cascadeId, v });
+      },
+      togglePanel() {
+        calls.toggle.push(state.cascadeId);
+        state.isOpen = !state.isOpen;
+        state.isPanelVisible = state.isOpen && state.breakpoint !== 'small';
+      },
+      ...overrides
+    };
+    return state;
+  };
+
+  let ovState = makePanel('conv-wide-1', { breakpoint: 'medium', isOpen: true, isPanelVisible: true });
+  p.context.location = { pathname: '/c/conv-wide-1' };
+  p.context.__agyPanels = value => { env = value; return { Page: () => null, Sidebar: () => null, dispose() {} }; };
+  p.context.__agyNativeAdapter = {
+    wrap: el => el,
+    installPage: () => true,
+    overview: () => ovState,
+    router: () => ({
+      subscribe(eventName, fn) {
+        if (!routerListeners.has(eventName)) routerListeners.set(eventName, new Set());
+        routerListeners.get(eventName).add(fn);
+        return () => routerListeners.get(eventName)?.delete(fn);
+      }
+    }),
+    dispose() {}
+  };
+  p.context.__agyInitialSettings = { ...stored };
+  p.context.__agyPowertoolsHost = raw => {
+    const req = JSON.parse(raw);
+    if (req.method === 'settings.set') {
+      Object.assign(stored, req.settings);
+      queueMicrotask(() => p.context.__agyPowertoolsReceive?.(req.id, { ...stored }));
+      return;
+    }
+    if (req.method === 'settings.get') {
+      queueMicrotask(() => p.context.__agyPowertoolsReceive?.(req.id, { ...stored }));
+      return;
+    }
+    queueMicrotask(() => p.context.__agyPowertoolsReceive?.(req.id, {}));
+  };
+
+  const navigateTo = (nextId, nextPanel) => {
+    for (const fn of routerListeners.get('onBeforeNavigate') || []) {
+      fn({ toLocation: { pathname: `/c/${nextId}` } });
+    }
+    p.context.location.pathname = `/c/${nextId}`;
+    ovState = nextPanel;
+    for (const fn of routerListeners.get('onResolved') || []) fn();
+  };
+
+  try {
+    vm.runInContext(source, p.context);
+    await new Promise(r => setImmediate(r));
+    await new Promise(r => setImmediate(r));
+
+    // 1. Wide docked chat (open=true) -> narrow/split chat (breakpoint='small', pinOverview=false): must NOT open overlay
+    navigateTo('conv-narrow-1', makePanel('conv-narrow-1', {
+      breakpoint: 'small',
+      isOpen: false,
+      isPanelVisible: false
+    }));
+    assert.deepEqual(calls.overlay, []);
+    assert.deepEqual(calls.dropdown, []);
+    assert.deepEqual(calls.toggle, []);
+
+    // 2. Repeated mount in narrow chat stays suppressed; returning to a wide chat restores docked panel
+    for (const fn of routerListeners.get('onResolved') || []) fn();
+    assert.deepEqual(calls.overlay, []);
+
+    navigateTo('conv-wide-2', makePanel('conv-wide-2', {
+      breakpoint: 'medium',
+      isOpen: false,
+      isPanelVisible: false
+    }));
+    assert.deepEqual(calls.toggle, ['conv-wide-2']);
+    assert.equal(ovState.isPanelVisible, true);
+    assert.deepEqual(calls.overlay, []);
+
+    // 3. Dropdown presentation must NEVER auto-open even when pinOverview=true
+    await env.change({ pinOverview: true });
+    navigateTo('conv-dropdown-1', makePanel('conv-dropdown-1', {
+      presentation: 'dropdown',
+      breakpoint: 'small',
+      isOpen: false,
+      isPanelVisible: false
+    }));
+    assert.deepEqual(calls.dropdown, []);
+    assert.deepEqual(calls.overlay, []);
+    assert.deepEqual(calls.toggle, ['conv-wide-2']);
+
+    // 4. With pinOverview=true on small panel (isOpen=false), promotes breakpoint to 'medium' and toggles docked panel
+    navigateTo('conv-pin-small', makePanel('conv-pin-small', {
+      presentation: 'panel',
+      breakpoint: 'small',
+      isOpen: false,
+      isPanelVisible: false
+    }));
+    assert.deepEqual(calls.breakpoint, [{ bp: 'medium', id: 'conv-pin-small' }]);
+    assert.deepEqual(calls.toggle, ['conv-wide-2', 'conv-pin-small']);
+    assert.deepEqual(calls.overlay, []);
+
+    // 5. Manually closing Overview on a wide chat keeps it closed across narrow -> wide transitions
+    await env.change({ pinOverview: false });
+    ovState.isOpen = false;
+    ovState.isPanelVisible = false;
+    for (const fn of routerListeners.get('onResolved') || []) fn();
+
+    navigateTo('conv-narrow-2', makePanel('conv-narrow-2', {
+      breakpoint: 'small',
+      isOpen: false,
+      isPanelVisible: false
+    }));
+    navigateTo('conv-wide-3', makePanel('conv-wide-3', {
+      breakpoint: 'medium',
+      isOpen: false,
+      isPanelVisible: false
+    }));
+    assert.deepEqual(calls.overlay, []);
+    assert.deepEqual(calls.dropdown, []);
+    assert.deepEqual(calls.toggle, ['conv-wide-2', 'conv-pin-small']);
+    await new Promise(r => setImmediate(r));
+  } finally {
+    p.context.__agyPowertools?.dispose?.();
+  }
 });

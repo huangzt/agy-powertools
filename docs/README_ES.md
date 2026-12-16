@@ -318,6 +318,25 @@ Las extensiones siguientes son mantenidas y publicadas de forma independiente po
 
 ## Registro de cambios
 
+### v2.20.8
+
+**Nuevas funciones**
+- **ui** Muestra estadísticas por turno (duración, tokens y velocidad) al pie de las respuestas en conversaciones laterales `/btw` (PR #628)
+
+**Correcciones**
+- **update** Permite que el servicio en segundo plano busque e instale actualizaciones compatibles de la misma versión principal cuando una actualización del cliente rompe la interfaz, con espera ante límites y protección frente a bucles tras reversión (PR #667)
+- **ui** Evita que el panel lateral de resumen se abra automáticamente al cambiar entre ventanas estrechas o divididas (#654, PR #664)
+- **sidebar** Corrige que el límite de conversaciones por proyecto no se aplicara o fallara en interfaces traducidas y restablece los grupos expandidos al cambiar el límite (#671, PR #674)
+- **ssh** Descarga los recursos de interfaz en bloques mediante SSH y WSL2 conservando el error original, y agrupa solicitudes remotas concurrentes de estadísticas con tiempos de espera más ajustados (#636, #672, PR #686)
+- **wsl** Abre correctamente las rutas de WSL2 en el Explorador de Windows al usar «Mostrar en la carpeta» (#650)
+- **windows** Analiza accesos directos en escritorios redirigidos, carpetas públicas y de inicio, restaura solo los argumentos añadidos por Powertools y repara el entorno de activación de subagentes (#547, PR #629, PR #690)
+- **macos** Evita detectar erróneamente como sesiones SSH remotas las ventanas de escritorio que heredan variables SSH del terminal (PR #663)
+- **subagents** Restaura el reintento automático del campo de límite de tokens de salida para proveedores compatibles con OpenAI cuando no está fijado manualmente (#680, PR #683)
+- **translation** Cancela de inmediato las solicitudes hermanas si falla un lote de traducción IA y cuenta correctamente todas las letras Unicode en títulos en tailandés, árabe y griego (#681, PR #684)
+- **sync** Corrige el filtrado de directorios ACP externos en la sincronización multidispositivo, los reinicios de enfriamiento al actualizar, condiciones de carrera al desconectar y errores de limpieza en Windows (#682, PR #685)
+- **i18n** Aclara etiquetas chinas confusas en menús de worktree y conversaciones, mejora los textos en inglés y corrige textos de respaldo y plurales (PR #641, PR #642)
+- **perf** Libera nodos de temporización desconectados y agrupa actualizaciones repetidas de la vista de chat para reducir bloqueos y consumo de memoria en chats largos (#678)
+
 ### v2.20.7
 
 **Correcciones**
@@ -340,6 +359,9 @@ Las extensiones siguientes son mantenidas y publicadas de forma independiente po
 - **windows** Corrige la detección de procesos cuando el nombre de usuario de Windows incluye caracteres no ASCII o paréntesis (#606, #615)
 - **privacy** Oculta los encabezados de autenticación Basic y las claves secretas de acceso (#570, #571)
 
+<details>
+<summary>v2.20.5 / v2.20.0</summary>
+
 ### v2.20.5
 
 **Correcciones**
@@ -352,9 +374,6 @@ Las extensiones siguientes son mantenidas y publicadas de forma independiente po
 - **usage** Se incluyen las sesiones de las nuevas versiones de Orca y se corrigen los nombres de modelos y detalles de uso anteriores (#583, #598, #599)
 - **translation** Las traducciones pendientes ya no vuelven a llenar la caché borrada (#578)
 - **ui** Se estabilizan las cifras del pie, se aplica el color del tema en la barra lateral y se iguala el tamaño de texto de las estadísticas al del menú nativo (#569, #596, #601)
-
-<details>
-<summary>v2.20.4 / v2.20.0</summary>
 
 ### v2.20.4
 
