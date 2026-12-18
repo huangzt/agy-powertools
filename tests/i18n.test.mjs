@@ -603,6 +603,45 @@ test('custom-i18n.json overrides built-in Chinese entries (including keeping Eng
   }
 });
 
+test('Issue #708: custom-i18n.json supports up to 5000 entries, aligns WebDAV validation, and warns on truncation or oversize', async () => {
+  const { I18N_MAX_ENTRIES, validateWebdavI18n } = await import('../lib/webdav-snapshot.mjs');
+  assert.equal(I18N_MAX_ENTRIES, 5000);
+
+  const dir = mkdtempSync(join(tmpdir(), 'agy-custom-i18n-limit-'));
+  try {
+    const warnings = [];
+    const onWarn = msg => warnings.push(msg);
+
+    // 1. Exactly 5000 valid entries load cleanly without warning (and pass WebDAV validation)
+    const exact5000 = {};
+    for (let i = 0; i < 5000; i++) exact5000[`k${i}`] = `v${i}`;
+    writeFileSync(join(dir, 'custom-i18n.json'), JSON.stringify(exact5000));
+    const loaded5000 = loadCustomI18n(dir, 'zh-CN', { onWarn });
+    assert.equal(loaded5000.length, 5000);
+    assert.equal(warnings.length, 0);
+    assert.equal(Object.keys(validateWebdavI18n({ 'zh-CN': exact5000 }, { scan: false })['zh-CN']).length, 5000);
+
+    // 2. Exceeding 5000 valid entries truncates at 5000, warns with exact extra count, and rejects in WebDAV validation
+    const over5000 = { ...exact5000 };
+    for (let i = 5000; i < 5005; i++) over5000[`k${i}`] = `v${i}`;
+    writeFileSync(join(dir, 'custom-i18n.json'), JSON.stringify(over5000));
+    const loadedOver = loadCustomI18n(dir, 'zh-CN', { onWarn });
+    assert.equal(loadedOver.length, 5000);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /5000 entries \(5 extra entries ignored\)/);
+    assert.throws(() => validateWebdavI18n({ 'zh-CN': over5000 }, { scan: false }));
+
+    // 3. Oversized file (> 512 KB) skips load and warns without throwing
+    writeFileSync(join(dir, 'custom-i18n.json'), JSON.stringify({ big: 'a'.repeat(512 * 1024 + 100) }));
+    const loadedBig = loadCustomI18n(dir, 'zh-CN', { onWarn });
+    assert.deepEqual(loadedBig, []);
+    assert.equal(warnings.length, 2);
+    assert.match(warnings[1], /exceeds 524288 bytes/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('Settings translations and editable placeholders follow language changes and disposal', () => {
   const fields = ['INPUT', 'TEXTAREA'].map(tagName => {
     const attrs = new Map([['placeholder', 'Search shortcuts...']]);
@@ -3965,6 +4004,18 @@ test('Issue #443 & #447: all Antigravity v2.38 start-screen greetings/personas a
     if (lang !== 'en' && !lang.startsWith('zh')) {
       assert.notEqual(voiceLabel, 'Hide composer voice mode button', `${lang}: missing Hide composer voice mode button`);
       assert.notEqual(voiceDesc, 'Off by default. Hide the dark Voice mode pill button in the composer (active voice sessions remain visible).', `${lang}: missing Hide composer voice mode button desc`);
+    }
+    const hideMachineLabel = uiText('隐藏侧栏本机标签', 'Hide sidebar "This computer" label', lang);
+    const hideMachineDesc = uiText(
+      '默认关闭。隐藏左侧边栏项目标题和会话副标题中的“This computer”或“本机”后缀，释放项目名显示空间（远端设备与离线标识保留显示）。',
+      'Off by default. Hide the "This computer" suffix on local project headers and conversation subtitles in the left sidebar to reclaim project title width (remote devices and offline badges stay visible).',
+      lang
+    );
+    assert.doesNotMatch(hideMachineLabel, forbiddenDot);
+    assert.doesNotMatch(hideMachineDesc, forbiddenDot);
+    if (lang !== 'en' && !lang.startsWith('zh')) {
+      assert.notEqual(hideMachineLabel, 'Hide sidebar "This computer" label', `${lang}: missing Hide sidebar "This computer" label`);
+      assert.notEqual(hideMachineDesc, 'Off by default. Hide the "This computer" suffix on local project headers and conversation subtitles in the left sidebar to reclaim project title width (remote devices and offline badges stay visible).', `${lang}: missing Hide sidebar "This computer" label desc`);
     }
   }
   ctx.__agyLocalization.dispose();

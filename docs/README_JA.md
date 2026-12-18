@@ -8,7 +8,7 @@
     <a href="https://github.com/WhiteBr1ck/agy-powertools/releases"><img src="https://img.shields.io/github/v/release/WhiteBr1ck/agy-powertools?label=Release&color=2563eb" height="20" alt="Release" /></a>
     <a href="https://github.com/WhiteBr1ck/agy-powertools/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhiteBr1ck/agy-powertools/ci.yml?label=CI" height="20" alt="CI" /></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/WhiteBr1ck/agy-powertools?label=License&color=16a34a" height="20" alt="MIT License" /></a>
-    <img src="https://img.shields.io/badge/Antigravity-2.33--2.41%2B-0f172a" height="20" alt="Antigravity 2.33-2.41+" />
+    <img src="https://img.shields.io/badge/Antigravity-2.33--2.42%2B-0f172a" height="20" alt="Antigravity 2.33-2.42+" />
     <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933" height="20" alt="Node.js >= 22.13" />
     <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WSL2-475569" height="20" alt="Platform" />
   </p>
@@ -318,6 +318,36 @@ sh ./install.sh
 
 ## 変更履歴
 
+### v2.20.10
+
+**新機能**
+- **sidebar** 左サイドバーのローカルプロジェクトや会話に付く「This computer」表記を隠すオプション（既定オフ）を追加し、プロジェクト名の表示幅を拡大 (PR #755)
+- **plugins** コミュニティ伴生拡張ディレクトリに Auto Skill（知見記録と段階的な Skill 管理）を追加 (PR #727)
+
+**不具合修正**
+- **linux** Antigravity 2.42.0 の Linux 版で実行ファイルとデスクトップ項目が `antigravity-app` に改名された変更に対応し、検出と起動復旧を修正 (#747, PR #754)
+- **preview** 引用符付きの文書属性値にエスケープされていない `>` が含まれると Office プレビューが失敗する不具合を修正 (PR #730)
+- **wsl** WSL ドライブマウント解析でドライブ直後に区切り文字がない場合の誤判定を修正 (PR #737)
+- **update** 無効なバージョン文字列を比較した際に新旧順序を誤判定する不具合を修正 (PR #736)
+
+### v2.20.9
+
+**新機能**
+- **i18n** カスタム翻訳辞書の上限を 5000 件に引き上げ、超過時に切り捨て警告を記録 (#708, PR #711)
+- **plugins** コミュニティ連携拡張ディレクトリに Chat Images（会話内画像とファイル一覧プレビューおよび移動）を追加 (PR #703)
+
+**不具合修正**
+- **compat** クライアント更新で互換性エラーが発生した際、メイン画面右下に独立した案内カードを表示し、更新確認、ワンクリック更新、折りたたみ可能な診断詳細に対応 (#704, PR #710)
+- **update** ホスト管理サービスの更新復旧に失敗した場合は独立プロセスへ委譲し、再試行間隔と上限を設けて反復起動や古いロールバック誤判定を防止 (#693, PR #695)
+- **windows** 管理者権限で動作中の Antigravity 再起動時にオンデマンド権限昇格の引き継ぎに対応 (#706, PR #707)
+- **native** ローカル画面リソースの直接読み込み失敗時に常に分割取得へ切り替え、診断情報にデバッグポート到達状態を追加するとともに、ループバック通信で環境変数プロキシの混入を回避 (#649)
+- **accounts** Linux キーリング読み取りで文字コード復号エラーが発生した場合、生バイト読み取りへ自動フォールバック (#701, PR #705)
+- **accounts** アカウントのモデル対応判定時にクォータグループを渡すようにし、グループ間の誤判定を修正 (PR #700)
+- **ui** 右補助ペインの連携拡張パネルを認識して隣接タブ切り替え対象から除外し、意図しない覆い隠しを防止 (#691, PR #696)
+- **composer** SSH リモートウィンドウでも 1 MB 以下の長文貼り付けを `.txt` 添付ファイルとして自動挿入可能に (#713, PR #716)
+- **proxy** プロキシ除外ルールで複数ワイルドカード付き `*.` と先頭ドット付きドメイン指定に対応 (PR #699)
+- **plugins** 連携拡張向けに直近ターンのコンテキスト使用量とセッション累計使用量を分離 (#697, PR #698)
+
 ### v2.20.8
 
 **新機能**
@@ -336,6 +366,9 @@ sh ./install.sh
 - **sync** カスタム外部 ACP ディレクトリのみ設定した場合の同期フィルタリング、手動更新時のクールダウン、終了と再接続の競合、および Windows 更新時のディレクトリ削除失敗を修正しました (#682, PR #685)
 - **i18n** 中国語 UI のワークツリーと会話メニューの紛らわしい表記を整理し、英語 UI の表現、フォールバック文言、複数形表記を改善しました (PR #641, PR #642)
 - **perf** 画面から外れた計測ノードを解放し、チャット表示の頻繁な再描画をまとめることで長時間会話時の重さとメモリ増加を抑えました (#678)
+
+<details>
+<summary>v2.20.7 / v2.20.0</summary>
 
 ### v2.20.7
 
@@ -358,9 +391,6 @@ sh ./install.sh
 - **i18n** カスタム辞書（`custom-i18n.json`）がホーム画面のあいさつ文と候補に反映されない問題を修正しました (#614)
 - **windows** Windows のユーザー名に日本語や括弧が含まれる場合にプロセス検出が失敗する問題を修正しました (#606, #615)
 - **privacy** Basic 認証ヘッダーとシークレットアクセスキーのマスク処理を追加しました (#570, #571)
-
-<details>
-<summary>v2.20.5 / v2.20.0</summary>
 
 ### v2.20.5
 

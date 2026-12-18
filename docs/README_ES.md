@@ -8,7 +8,7 @@
     <a href="https://github.com/WhiteBr1ck/agy-powertools/releases"><img src="https://img.shields.io/github/v/release/WhiteBr1ck/agy-powertools?label=Release&color=2563eb" height="20" alt="Release" /></a>
     <a href="https://github.com/WhiteBr1ck/agy-powertools/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhiteBr1ck/agy-powertools/ci.yml?label=CI" height="20" alt="CI" /></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/WhiteBr1ck/agy-powertools?label=License&color=16a34a" height="20" alt="Licencia MIT" /></a>
-    <img src="https://img.shields.io/badge/Antigravity-2.33--2.41%2B-0f172a" height="20" alt="Antigravity 2.33-2.41+" />
+    <img src="https://img.shields.io/badge/Antigravity-2.33--2.42%2B-0f172a" height="20" alt="Antigravity 2.33-2.42+" />
     <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933" height="20" alt="Node.js >= 22.13" />
     <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WSL2-475569" height="20" alt="Plataforma" />
   </p>
@@ -318,6 +318,36 @@ Las extensiones siguientes son mantenidas y publicadas de forma independiente po
 
 ## Registro de cambios
 
+### v2.20.10
+
+**Novedades**
+- **sidebar** Nueva opción (desactivada por defecto) para ocultar el sufijo "This computer" en proyectos y conversaciones locales de la barra lateral izquierda y ganar ancho para los títulos (PR #755)
+- **plugins** Incorporación de Auto Skill (registro de tropiezos y gestión progresiva de Skills) al directorio de extensiones complementarias de la comunidad (PR #727)
+
+**Correcciones**
+- **linux** Compatibilidad con el cambio de nombre del binario y acceso directo en Linux a `antigravity-app` en Antigravity 2.42.0 para mantener la detección y recuperación de inicio (#747, PR #754)
+- **preview** Corrección del fallo en la vista previa de Office cuando un atributo entre comillas contiene un carácter `>` sin escapar (PR #730)
+- **wsl** Corrección del análisis de montajes de unidades WSL cuando no sigue un delimitador de opciones tras la raíz de la unidad (PR #737)
+- **update** Corrección en la comparación de versiones para no tratar cadenas de versión inválidas como orden válido (PR #736)
+
+### v2.20.9
+
+**Nuevas funciones**
+- **i18n** Aumentar a 5000 entradas el límite del diccionario de traducción personalizado y registrar un aviso si se trunca (#708, PR #711)
+- **plugins** Añadir Chat Images (galería de imágenes y archivos de la conversación con vista previa y salto al mensaje) al directorio de extensiones comunitarias (PR #703)
+
+**Correcciones**
+- **compat** Mostrar una tarjeta flotante independiente en la esquina inferior derecha de la ventana principal cuando una actualización rompe la compatibilidad, con comprobación, instalación en un clic y diagnóstico plegable (#704, PR #710)
+- **update** Delegar la recuperación fallida del servicio gestionado por el host a un proceso independiente con espera progresiva y límite de reintentos para evitar reinicios repetidos o estados de reversión antiguos (#693, PR #695)
+- **windows** Soportar la elevación de administrador bajo demanda al reiniciar un cliente Antigravity con privilegios elevados (#706, PR #707)
+- **native** Usar siempre lectura por bloques cuando falla la carga local de recursos, exponer la accesibilidad del puerto de depuración en el diagnóstico y omitir proxies de entorno filtrados en peticiones locales (#649)
+- **accounts** Usar lectura de bytes sin procesar en el llavero de Linux cuando falla la decodificación UTF-8 al leer credenciales (#701, PR #705)
+- **accounts** Incluir los grupos de cuota de la cuenta al comprobar la disponibilidad de modelos para evitar errores entre grupos (PR #700)
+- **ui** Detectar los paneles de extensiones complementarias en el panel auxiliar derecho y excluirlos del cambio entre pestañas cercanas para evitar solapamientos (#691, PR #696)
+- **composer** Permitir adjuntar automáticamente texto pegado de hasta 1 MB como archivo `.txt` en ventanas SSH remotas (#713, PR #716)
+- **proxy** Soportar patrones con múltiples comodines `*.` y dominios con punto inicial en las reglas de exclusión de proxy (PR #699)
+- **plugins** Separar el uso de contexto del último turno del acumulado total de la sesión para las extensiones complementarias (#697, PR #698)
+
 ### v2.20.8
 
 **Nuevas funciones**
@@ -336,6 +366,9 @@ Las extensiones siguientes son mantenidas y publicadas de forma independiente po
 - **sync** Corrige el filtrado de directorios ACP externos en la sincronización multidispositivo, los reinicios de enfriamiento al actualizar, condiciones de carrera al desconectar y errores de limpieza en Windows (#682, PR #685)
 - **i18n** Aclara etiquetas chinas confusas en menús de worktree y conversaciones, mejora los textos en inglés y corrige textos de respaldo y plurales (PR #641, PR #642)
 - **perf** Libera nodos de temporización desconectados y agrupa actualizaciones repetidas de la vista de chat para reducir bloqueos y consumo de memoria en chats largos (#678)
+
+<details>
+<summary>v2.20.7 / v2.20.0</summary>
 
 ### v2.20.7
 
@@ -358,9 +391,6 @@ Las extensiones siguientes son mantenidas y publicadas de forma independiente po
 - **i18n** Aplica el diccionario personalizado (`custom-i18n.json`) a los saludos y sugerencias de la pantalla de inicio (#614)
 - **windows** Corrige la detección de procesos cuando el nombre de usuario de Windows incluye caracteres no ASCII o paréntesis (#606, #615)
 - **privacy** Oculta los encabezados de autenticación Basic y las claves secretas de acceso (#570, #571)
-
-<details>
-<summary>v2.20.5 / v2.20.0</summary>
 
 ### v2.20.5
 

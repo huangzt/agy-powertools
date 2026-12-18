@@ -77,6 +77,42 @@
       },
       "legacyCompatible": false,
       "recommendedNaming": "agy-powertools-mods-*"
+    },
+    {
+      "id": "agy-powertools-mods-chat-images",
+      "name": "agy-powertools-mods-chat-images",
+      "author": "cccccczyi",
+      "repoUrl": "https://github.com/cccccczyi/agy-powertools-mods-chat-images",
+      "releasesUrl": "https://github.com/cccccczyi/agy-powertools-mods-chat-images/releases",
+      "category": "extension",
+      "summary": {
+        "zh-CN": "汇总当前会话图片、安装包、代码与文档，支持顶栏文件墙、源码/大图预览与消息定位。",
+        "en": "Browse images, installers, code, and docs in the current conversation with previews and message jump."
+      },
+      "riskNote": {
+        "zh-CN": "独立开源伴生插件。仅只读扫描本地 ~/.gemini/antigravity/brain/<cid>/ 与本地调试端口，零外网请求，不修改 app.asar 或 Powertools 本体。",
+        "en": "Independently maintained companion mod. Reads ~/.gemini/antigravity/brain/<cid>/ and local DevTools port only; zero outbound network requests and never modifies app.asar."
+      },
+      "legacyCompatible": false,
+      "recommendedNaming": "agy-powertools-mods-*"
+    },
+    {
+      "id": "agy-powertools-mods-auto-skill",
+      "name": "agy-powertools-mods-auto-skill",
+      "author": "buguoshixc",
+      "repoUrl": "https://github.com/buguoshixc/agy-powertools-mods-auto-skill",
+      "releasesUrl": "https://github.com/buguoshixc/agy-powertools-mods-auto-skill/releases",
+      "category": "extension",
+      "summary": {
+        "zh-CN": "零配置踩坑自动沉淀与渐进式 Skill 生长引擎：按 Rule / Skill / 本地 SQLite FTS5 记忆库三层蒸馏，监控 24 KB / 20k tokens Rule 预算并支持 Diff 预览后安全落盘。",
+        "en": "Zero-config pitfall capture and progressive Skill growth engine: 3-tier Rule/Skill/SQLite FTS5 distillation with 24 KB / 20k-token Rule budget monitoring and Diff-reviewed disk writes."
+      },
+      "riskNote": {
+        "zh-CN": "社区独立维护。注册 PostToolUse/Stop Hook（仅追加本地队列）、本地 MCP 与 127.0.0.1 鉴权右侧 Sidecar；只读对话日志、规则与 Powertools ai-providers.json 非敏感元数据；仅经用户 Diff 确认后写入 .agents/rules/、AGENTS.md 托管块或 .agents/skills/；私有 SQLite 存于自身 plugin_data 目录，Phase 1 零外网请求，不碰 app.asar、Powertools 或钥匙串/OAuth 凭据。",
+        "en": "Community-maintained. Registers PostToolUse/Stop hooks, local MCP, and token-authenticated 127.0.0.1 Sidecar. Reads transcripts, rules, and ai-providers.json metadata read-only; writes .agents/rules/, AGENTS.md, or .agents/skills/ only after Diff approval. SQLite stays in plugin_data; zero outbound network; never touches app.asar or keyrings."
+      },
+      "legacyCompatible": false,
+      "recommendedNaming": "agy-powertools-mods-*"
     }
   ]
 }

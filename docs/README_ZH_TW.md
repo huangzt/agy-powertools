@@ -8,7 +8,7 @@
     <a href="https://github.com/WhiteBr1ck/agy-powertools/releases"><img src="https://img.shields.io/github/v/release/WhiteBr1ck/agy-powertools?label=Release&color=2563eb" height="20" alt="Release" /></a>
     <a href="https://github.com/WhiteBr1ck/agy-powertools/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhiteBr1ck/agy-powertools/ci.yml?label=CI" height="20" alt="CI" /></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/WhiteBr1ck/agy-powertools?label=License&color=16a34a" height="20" alt="MIT License" /></a>
-    <img src="https://img.shields.io/badge/Antigravity-2.33--2.41%2B-0f172a" height="20" alt="Antigravity 2.33-2.41+" />
+    <img src="https://img.shields.io/badge/Antigravity-2.33--2.42%2B-0f172a" height="20" alt="Antigravity 2.33-2.42+" />
     <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933" height="20" alt="Node.js >= 22.13" />
     <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WSL2-475569" height="20" alt="Platform" />
   </p>
@@ -318,6 +318,36 @@ sh ./install.sh
 
 ## 更新日誌
 
+### v2.20.10
+
+**新功能**
+- **sidebar** 新增隱藏左側邊欄中「This computer / 本機」標籤後綴的開關（預設關閉），為本機專案標題留出更多顯示寬度 (PR #755)
+- **plugins** 社群伴生擴充目錄新增 Auto Skill（踩坑沉澱與漸進式 Skill 管理） (PR #727)
+
+**問題修復**
+- **linux** 適配 Antigravity 2.42.0 在 Linux 上將執行檔與桌面入口更名為 `antigravity-app` 的變更，修復更新後無法識別並啟動的問題 (#747, PR #754)
+- **preview** 修復 Office 文件預覽在文件屬性值中包含未跳脫 `>` 字元時解析失敗的問題 (PR #730)
+- **wsl** 修復 WSL 磁碟掛載路徑解析在磁碟機代號後缺少選項分隔符時的誤配問題 (PR #737)
+- **update** 修復版本號比較在遇到無效版本號時可能誤判新舊順序的問題 (PR #736)
+
+### v2.20.9
+
+**新功能**
+- **i18n** 將自訂翻譯詞典上限提高至 5000 條，並在超出上限時顯示截斷提示 (#708, PR #711)
+- **plugins** 社群伴生擴充目錄新增 Chat Images（對話圖片與檔案預覽定位） (PR #703)
+
+**問題修復**
+- **compat** 用戶端升級導致介面不相容時，在主視窗右下角顯示獨立回退提示卡片，支援一鍵檢查更新與折疊檢視診斷詳情 (#704, PR #710)
+- **update** 宿主管理的背景服務原地更新失敗時延後至獨立程序重試並設定退避與重試上限，避免反覆拉起或誤判舊回滾狀態 (#693, PR #695)
+- **windows** 支援以系統管理員權限執行 Antigravity 時的按需提權重啟接力 (#706, PR #707)
+- **native** 本機視窗直接讀取前端資源失敗時統一改用分塊讀取，並在診斷狀態中補充除錯連接埠可達資訊，同時略過外洩至本機回環的環境變數代理 (#649)
+- **accounts** 修復 Linux 金鑰圈讀取遇到字元集解碼異常時憑證讀取失敗的問題，自動回退讀取原始位元組憑證 (#701, PR #705)
+- **accounts** 判斷帳號是否支援目標模型時一併核對帳號額度分組，修復跨分組模型可用性誤判 (PR #700)
+- **ui** 辨識右側輔欄中的伴生外掛面板並排除在相鄰分頁切換之外，避免誤遮擋或切出伴生面板 (#691, PR #696)
+- **composer** SSH 遠端視窗支援將 1 MB 以內的長貼上文字直接轉為 `.txt` 附件插入輸入框 (#713, PR #716)
+- **proxy** 代理略過規則支援包含多個萬用字元的 `*.` 與前導點網域比對 (PR #699)
+- **plugins** 區分單輪最近上下文用量與整段對話累計用量，修正伴生擴充讀取上下文統計時的偏差 (#697, PR #698)
+
 ### v2.20.8
 
 **新功能**
@@ -336,6 +366,9 @@ sh ./install.sh
 - **sync** 修復僅設定自訂外部 ACP 目錄時多裝置統計誤濾除紀錄、手動重新整理阻塞本地匯出、視窗切換重連殘留，以及 Windows 原地更新清理目錄失敗的問題 (#682, PR #685)
 - **i18n** 區分中文介面中工作樹與對話選單的易混文案，潤飾英文介面並補全回退文字與單複數格式 (PR #641, PR #642)
 - **perf** 清理回覆計時紀錄中已失效的頁面節點並合併對話區頻繁重新整理，緩解長時間對話後的卡頓與記憶體增長 (#678)
+
+<details>
+<summary>v2.20.7 / v2.20.0</summary>
 
 ### v2.20.7
 
@@ -358,9 +391,6 @@ sh ./install.sh
 - **i18n** 修復自訂詞典（`custom-i18n.json`）在首頁歡迎語和快捷建議上不生效的問題 (#614)
 - **windows** 修復 Windows 使用者名稱包含中文或括號時處理程序偵測失敗的問題 (#606, #615)
 - **privacy** 補充對請求標頭認證資訊與存取金鑰的脫敏處理 (#570, #571)
-
-<details>
-<summary>v2.20.5 / v2.20.0</summary>
 
 ### v2.20.5
 
