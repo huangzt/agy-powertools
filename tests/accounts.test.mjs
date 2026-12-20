@@ -2047,6 +2047,9 @@ test('accountSupportsModel blocks incompatible Free/model accounts and rankAutoS
   assert.equal(accountSupportsModel(freeAcct, 'Claude Opus 5.5', 'claude'), false);
   assert.equal(accountSupportsModel(freeAcct, 'Orchestrator (Claude Opus 5.5)', 'claude'), false);
   assert.equal(accountSupportsModel(freeAcct, 'Gemini 4 Carbon (High)', 'gemini'), false);
+  assert.equal(accountSupportsModel(freeAcct, 'Gemini Carbon (High)', 'gemini'), false);
+  assert.equal(accountSupportsModel(freeAcct, 'Gemini Neon (XHigh)', 'gemini'), false);
+  assert.equal(accountSupportsModel(noClaude, 'Gemini Carbon (High)', 'gemini'), true);
   assert.equal(accountSupportsModel(noClaude, 'Claude Opus 5.5', 'claude'), false);
   assert.equal(accountSupportsModel(proTicking, 'Orchestrator (Claude Opus 5.5)', 'claude'), true);
 

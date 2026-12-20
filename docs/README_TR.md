@@ -318,6 +318,25 @@ Aşağıdaki uzantılar topluluk yazarları tarafından bağımsız olarak geli�
 
 ## Sürüm Notları
 
+### v2.20.12
+
+**Yeni Özellikler**
+- **sidebar** Sohbetleri veya projeleri arşivlemeden önce onay penceresi gösterme seçeneği eklendi (varsayılan kapalı, yanlışlıkla arşivlemeyi önlemek için odak İptal düğmesinde başlar) (PR #768)
+- **plugins** Topluluk yardımcı eklenti dizinine Delete Guard (Turbo modu için iki katmanlı silme koruması, şu an Windows x64) eklendi (PR #773)
+
+**Hata Düzeltmeleri**
+- **pricing** Google AI Studio fiyat sayfasının yeni tablo biçimi desteklenerek Stable kanalında fiyat yenileme hatası giderildi (PR #765)
+- **webdav** WSL altında WebDAV parolasının Windows Kimlik Bilgisi Yöneticisine kaydedilememesi sorunu giderildi (#767, PR #769)
+
+### v2.20.11
+
+**Hata Düzeltmeleri**
+- **pricing** Antigravity 2.42.0 sürümündeki "4" içermeyen Gemini model adları ve yerleşik Gemini Helium resmi taban fiyatı desteklenerek boş maliyet ve duran kota bütçesi hesabı düzeltildi (#763, PR #762)
+- **routing** "4" içermeyen Gemini görünen adları eşleşen yanıt modelleriyle birlikte tanınarak hatalı çapraz aile uyarıları giderildi (#761, PR #762)
+- **accounts** Aynı eşleştirme ücretsiz hesap korumalarına ve hesap model uyumluluk kontrollerine uygulandı (PR #762)
+- **hooks** Harici alt ajanlar kapalıyken uyandırma kancası otomatik devre dışı bırakılarak normal MCP çağrılarındaki gereksiz Node başlatmaları önlendi (#757)
+- **i18n** Antigravity 2.42.0 resmi çok dilli çalışma süresi etiketleri ve kenar çubuğu yerel bilgisayar alt başlığı gizleme desteği eklendi
+
 ### v2.20.10
 
 **Yeni Özellikler**
@@ -329,6 +348,9 @@ Aşağıdaki uzantılar topluluk yazarları tarafından bağımsız olarak geli�
 - **preview** Tırnak içindeki belge özniteliklerinde kaçışsız `>` karakteri bulunduğunda Office önizlemesinin hata vermesi düzeltildi (PR #730)
 - **wsl** Sürücü kökünden sonra seçenek ayırıcısı gelmediğinde WSL sürücü bağlama ayrıştırmasının hatalı eşleşmesi düzeltildi (PR #737)
 - **update** Sürüm karşılaştırmalarının geçersiz sürüm dizelerini geçerli sıralama olarak değerlendirmesi düzeltildi (PR #736)
+
+<details>
+<summary>v2.20.9 / v2.20.0</summary>
 
 ### v2.20.9
 
@@ -366,9 +388,6 @@ Aşağıdaki uzantılar topluluk yazarları tarafından bağımsız olarak geli�
 - **sync** Çok cihazlı eşitlemede özel dış ACP dizini filtrelemesi, elle yenileme bekleme süresi, kapatma/bağlanma yarışı ve Windows güncelleme dizin temizleme hatası düzeltildi (#682, PR #685)
 - **i18n** Çince worktree ve sohbet menüsü etiketleri netleştirildi, İngilizce arayüz metinleri, yedek metinler ve çoğul biçimler iyileştirildi (PR #641, PR #642)
 - **perf** Bağlantısı kopan süre ölçüm düğümleri temizlendi ve uzun sohbetlerde takılma ile bellek artışını azaltmak için sık sohbet yenilemeleri birleştirildi (#678)
-
-<details>
-<summary>v2.20.7 / v2.20.0</summary>
 
 ### v2.20.7
 

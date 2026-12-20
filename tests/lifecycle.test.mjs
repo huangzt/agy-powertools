@@ -97,6 +97,7 @@ test('update verification preserves the compatibility error in state and worker 
 test('Issue #479: lifecycle installs the wakeup hook with absolute paths and a verified receipt', async t => {
   const s = sandbox('agy hook 路径-');
   t.after(s.clean);
+  createSettingsStore(s.paths.data).set({ externalSubagents: true });
   await installPlugin({ bundle: original, home: s.home, stop });
 
   const hooksBytes = readFileSync(join(s.paths.installed, 'hooks.json'));
@@ -136,6 +137,7 @@ test('Issue #479: lifecycle installs the wakeup hook with absolute paths and a v
 test('Issue #479: staged hook uses the installer Node path and POSIX shell quoting for macOS', async t => {
   const s = sandbox("agy hook's path-");
   t.after(s.clean);
+  createSettingsStore(s.paths.data).set({ externalSubagents: true });
   const execPath = join(s.root, "Node's folder", 'bin', 'node');
   await installPlugin({ bundle: original, home: s.home, stop, platform: 'darwin', execPath });
   const config = JSON.parse(readFileSync(join(s.paths.installed, 'hooks.json'), 'utf8'));
@@ -148,6 +150,7 @@ test('Issue #479: staged hook uses the installer Node path and POSIX shell quoti
 test('Issue #554: a macOS hook run by the Electron helper sets ELECTRON_RUN_AS_NODE', async t => {
   const s = sandbox();
   t.after(s.clean);
+  createSettingsStore(s.paths.data).set({ externalSubagents: true });
   const execPath = '/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper';
   await installPlugin({ bundle: original, home: s.home, stop, platform: 'darwin', execPath });
   const config = JSON.parse(readFileSync(join(s.paths.installed, 'hooks.json'), 'utf8'));
@@ -182,6 +185,7 @@ test('Windows wakeup hook sets ELECTRON_RUN_AS_NODE=1 for Electron and omits it 
     await t.test(label, async t => {
       const s = sandbox();
       t.after(s.clean);
+      createSettingsStore(s.paths.data).set({ externalSubagents: true });
       await installPlugin({ bundle: original, home: s.home, stop, platform: 'win32', env: cleanEnv, execPath });
       const config = JSON.parse(readFileSync(join(s.paths.installed, 'hooks.json'), 'utf8'));
       const { command } = config['agy-powertools/external-wakeup'].PreToolUse[0].hooks[0];
@@ -194,6 +198,7 @@ test('Windows wakeup hook sets ELECTRON_RUN_AS_NODE=1 for Electron and omits it 
 test('reinstalling over a legacy unprefixed Electron wakeup hook re-patches hooks.json and preserves custom wrappers', async t => {
   const s = sandbox();
   t.after(s.clean);
+  createSettingsStore(s.paths.data).set({ externalSubagents: true });
   const source = join(s.root, 'legacy-installed');
   writePackage(original, source);
 
@@ -259,6 +264,7 @@ test('repairInstalledWakeupHook heals unprefixed Electron commands from legacy u
     await t.test(`${platform}:${exe}`, async t => {
       const s = sandbox();
       t.after(s.clean);
+      createSettingsStore(s.paths.data).set({ externalSubagents: true });
       await installPlugin({ bundle: original, home: s.home, stop, platform, env: cleanEnv, execPath: initialNode });
 
       const hooksPath = join(s.paths.installed, 'hooks.json');
@@ -300,6 +306,7 @@ test('repairInstalledWakeupHook heals unprefixed Electron commands from legacy u
   // Healthy node commands and git checkouts must be left untouched.
   const s = sandbox();
   t.after(s.clean);
+  createSettingsStore(s.paths.data).set({ externalSubagents: true });
   await installPlugin({ bundle: original, home: s.home, stop, platform: 'linux', execPath: '/usr/bin/node' });
   const healthy = repairInstalledWakeupHook({ home: s.home, installDir: s.paths.installed, platform: 'linux' });
   assert.equal(healthy.repaired, false);
@@ -310,6 +317,7 @@ test('repairInstalledWakeupHook heals unprefixed Electron commands from legacy u
   // Healthy Windows node.exe commands and custom wrappers must be left untouched.
   const winHealthySandbox = sandbox();
   t.after(winHealthySandbox.clean);
+  createSettingsStore(winHealthySandbox.paths.data).set({ externalSubagents: true });
   await installPlugin({
     bundle: original, home: winHealthySandbox.home, stop, platform: 'win32',
     env: cleanEnv, execPath: 'C:\\Program Files\\nodejs\\node.exe'
@@ -336,6 +344,7 @@ test('repairInstalledWakeupHook heals unprefixed Electron commands from legacy u
   // Windows relative-script fallback (when the install path contains '%') also heals idempotently.
   const winPercentSandbox = sandbox('agy%hook-');
   t.after(winPercentSandbox.clean);
+  createSettingsStore(winPercentSandbox.paths.data).set({ externalSubagents: true });
   await installPlugin({
     bundle: original, home: winPercentSandbox.home, stop, platform: 'win32',
     env: cleanEnv, execPath: 'C:\\Program Files\\nodejs\\node.exe'
@@ -366,6 +375,7 @@ test('repairInstalledWakeupHook heals unprefixed Electron commands from legacy u
   // Unquoted `set ELECTRON_RUN_AS_NODE=1 &&` leaks a trailing space into cmd.exe env and must be repaired.
   const trailingSpaceSandbox = sandbox();
   t.after(trailingSpaceSandbox.clean);
+  createSettingsStore(trailingSpaceSandbox.paths.data).set({ externalSubagents: true });
   await installPlugin({
     bundle: original, home: trailingSpaceSandbox.home, stop, platform: 'win32',
     env: cleanEnv, execPath: 'C:\\Program Files\\nodejs\\node.exe'
@@ -402,6 +412,7 @@ test('repairInstalledWakeupHook heals unprefixed Electron commands from legacy u
 test('repairInstalledWakeupHook moves a Linux hook to antigravity-app after the 2.42.0 rename', async t => {
   const s = sandbox();
   t.after(s.clean);
+  createSettingsStore(s.paths.data).set({ externalSubagents: true });
   await installPlugin({ bundle: original, home: s.home, stop, platform: 'linux', env: {}, execPath: '/usr/bin/node' });
   const hooksPath = join(s.paths.installed, 'hooks.json');
   const receiptPath = join(s.paths.installed, '.agy-install.json');
@@ -581,7 +592,8 @@ test('verified update installs in a sandbox; bad downloads leave the existing ve
     const receipt = JSON.parse(readFileSync(join(s.paths.installed, '.agy-install.json'), 'utf8'));
     for (const file of receipt.files) assert.equal(sha256(readFileSync(join(s.paths.installed, file.path))), file.sha256);
     for (const file of receipt.optionalFiles) assert.equal(existsSync(join(s.paths.installed, file.path)), false);
-    assert.equal(receipt.optionalFiles.length, 3);
+    assert.equal(receipt.optionalFiles.length, 4);
+    assert.equal(existsSync(join(s.paths.installed, 'hooks.json')), false);
     assert.equal(existsSync(join(s.paths.installed, 'rules', 'AGENTS.md')), false);
     mkdirSync(job,{recursive:true});await assert.rejects(()=>runUpdateJob({...plan,asset:{...plan.asset,sha256:'0'.repeat(64)}},{fetcher:async()=>new Response(bytes),verify:async()=>{throw Error('should not install');}}),/校验/);assert.equal(JSON.parse(readFileSync(join(s.paths.installed,'plugin.json'))).version,newer.version);
   }finally{s.clean();}

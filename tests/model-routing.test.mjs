@@ -158,6 +158,20 @@ test('classifyModelRouting handles Claude effort suffixes, official aliases, var
   assert.equal(classifyModelRouting({ model: 'Claude Opus 5.5 (Medium)', responseModel: 'gemini-4-neon' }).kind, 'mismatch');
   assert.equal(classifyModelRouting({ model: 'Gemini 4 Neon (High)', responseModel: '' }).kind, 'unknown');
   assert.equal(classifyModelRouting({ model: '', responseModel: 'gemini-4-neon' }).kind, 'unknown');
+
+  // Non-4 Gemini element display names map 1-to-1 to their same-family gemini-4-* responses without hiding cross-family fallbacks.
+  assert.equal(classifyModelRouting({ model: 'Gemini Helium (XHigh)', responseModel: 'gemini-4-helium' }).kind, 'matched');
+  assert.equal(classifyModelRouting({ model: 'Gemini Neon (XHigh)', responseModel: 'gemini-4-neon' }).kind, 'matched');
+  assert.equal(classifyModelRouting({ model: 'Gemini Carbon (High)', responseModel: 'gemini-4-carbon' }).kind, 'matched');
+  assert.equal(classifyModelRouting({ model: 'Gemini Hydrogen (High)', responseModel: 'gemini-4-hydrogen' }).kind, 'matched');
+  assert.equal(classifyModelRouting({ model: 'Gemini Argon (Medium)', responseModel: 'gemini-4-argon' }).kind, 'matched');
+  assert.equal(classifyModelRouting({ model: 'Gemini Hydrogen (Orchestrator)', responseModel: 'gemini-flash-worker-agy' }).kind, 'matched');
+  const neonControl = classifyModelRouting({ model: 'Gemini Neon (XHigh)', responseModel: 'gemini-4-neon-control' });
+  assert.equal(neonControl.kind, 'variant');
+  assert.equal(neonControl.badge, 'control');
+  assert.equal(classifyModelRouting({ model: 'Gemini Neon (XHigh)', responseModel: 'gemini-4-helium' }).kind, 'mismatch');
+  assert.equal(classifyModelRouting({ model: 'Gemini Neon (XHigh)', responseModel: 'gemini-4-carbon' }).kind, 'mismatch');
+  assert.equal(classifyModelRouting({ model: 'Gemini Helium (XHigh)', responseModel: 'gemini-4-neon-control' }).kind, 'mismatch');
 });
 
 test('annotateModelRoutingSwitches handles 1-2s polling lag tolerance and distinguishes same-account switches', () => {
