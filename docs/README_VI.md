@@ -318,6 +318,11 @@ Các tiện ích dưới đây do tác giả cộng đồng duy trì và phát h
 
 ## Lịch sử phiên bản
 
+### v2.20.13
+
+**Sửa lỗi**
+- **models** Gộp tên mô hình cũ "Gemini 4 X" và tên mới "Gemini X" thành một mục thống nhất trong Tổng quan, Yêu cầu, Bảng giá và bộ lọc (#771, PR #775)
+
 ### v2.20.12
 
 **Tính năng mới**
@@ -337,6 +342,9 @@ Các tiện ích dưới đây do tác giả cộng đồng duy trì và phát h
 - **hooks** Tự động tắt hook đánh thức khi tắt tác nhân phụ ngoài để tránh khởi chạy thừa Node trong các lệnh gọi MCP thông thường (#757)
 - **i18n** Tương thích với nhãn thời lượng xử lý đa ngôn ngữ chính thức của Antigravity 2.42.0 và ẩn phụ đề máy cục bộ trên thanh bên
 
+<details>
+<summary>v2.20.10 / v2.20.0</summary>
+
 ### v2.20.10
 
 **Tính năng mới**
@@ -348,9 +356,6 @@ Các tiện ích dưới đây do tác giả cộng đồng duy trì và phát h
 - **preview** Sửa lỗi xem trước tài liệu Office bị thất bại khi thuộc tính trong dấu ngoặc kép chứa ký tự `>` chưa thoát (PR #730)
 - **wsl** Sửa lỗi phân tích điểm gắn ổ đĩa WSL nhận nhầm khi không có dấu phân tách tùy chọn sau gốc ổ đĩa (PR #737)
 - **update** Sửa lỗi so sánh phiên bản xử lý nhầm chuỗi phiên bản không hợp lệ thành thứ tự hợp lệ (PR #736)
-
-<details>
-<summary>v2.20.9 / v2.20.0</summary>
 
 ### v2.20.9
 

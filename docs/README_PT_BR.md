@@ -318,6 +318,11 @@ As extensões abaixo são mantidas e publicadas de forma independente por autore
 
 ## Registro de alterações
 
+### v2.20.13
+
+**Correções**
+- **models** Unificados os nomes antigos "Gemini 4 X" e atuais "Gemini X" em um único modelo no Resumo, Solicitações, Preços e filtros (#771, PR #775)
+
 ### v2.20.12
 
 **Novidades**
@@ -337,6 +342,9 @@ As extensões abaixo são mantidas e publicadas de forma independente por autore
 - **hooks** Desativação automática do hook de despertar quando os subagentes externos estão desativados, evitando abrir processos Node extras em chamadas MCP comuns (#757)
 - **i18n** Compatibilidade com os rótulos oficiais multilíngues de tempo de trabalho e ocultação do subtítulo do computador local na barra lateral do Antigravity 2.42.0
 
+<details>
+<summary>v2.20.10 / v2.20.0</summary>
+
 ### v2.20.10
 
 **Novidades**
@@ -348,9 +356,6 @@ As extensões abaixo são mantidas e publicadas de forma independente por autore
 - **preview** Corrigida falha na pré-visualização de documentos Office quando atributos entre aspas contêm o caractere `>` sem escape (PR #730)
 - **wsl** Corrigida a leitura de montagens de unidade no WSL quando não há delimitador de opções após a raiz da unidade (PR #737)
 - **update** Corrigida a comparação de versões que tratava strings inválidas como ordenação válida (PR #736)
-
-<details>
-<summary>v2.20.9 / v2.20.0</summary>
 
 ### v2.20.9
 

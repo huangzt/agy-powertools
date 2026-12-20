@@ -318,6 +318,11 @@ Die folgenden Erweiterungen werden unabhängig von Community-Autoren gepflegt un
 
 ## Changelog
 
+### v2.20.13
+
+**Fehlerbehebungen**
+- **models** Ältere „Gemini 4 X“- und aktuelle „Gemini X“-Modellnamen in Übersicht, Anfragen, Preisen und Filtern zu einem gemeinsamen Eintrag zusammengeführt (#771, PR #775)
+
 ### v2.20.12
 
 **Neue Funktionen**
@@ -337,6 +342,9 @@ Die folgenden Erweiterungen werden unabhängig von Community-Autoren gepflegt un
 - **hooks** Automatische Deaktivierung des Aufwach-Hooks bei abgeschalteten externen Subagenten, um unnötige Node-Starts bei regulären MCP-Aufrufen zu vermeiden (#757)
 - **i18n** Unterstützung der offiziellen mehrsprachigen Antigravity-2.42.0-Labels für Bearbeitungsdauer und das Ausblenden lokaler Rechnernamen in der Seitenleiste
 
+<details>
+<summary>v2.20.10 / v2.20.0</summary>
+
 ### v2.20.10
 
 **Neue Funktionen**
@@ -348,9 +356,6 @@ Die folgenden Erweiterungen werden unabhängig von Community-Autoren gepflegt un
 - **preview** Fehler in der Office-Vorschau behoben, wenn Dokumentattribute in Anführungszeichen ein nicht maskiertes `>` enthalten (PR #730)
 - **wsl** Fehlerhafte Zuordnung beim Auslesen von WSL-Laufwerkseinbindungen ohne nachfolgendes Optionstrennzeichen behoben (PR #737)
 - **update** Fehler beim Versionsvergleich behoben, durch den ungültige Versionsangaben als gültige Reihenfolge gewertet wurden (PR #736)
-
-<details>
-<summary>v2.20.9 / v2.20.0</summary>
 
 ### v2.20.9
 

@@ -318,6 +318,11 @@ Las extensiones siguientes son mantenidas y publicadas de forma independiente po
 
 ## Registro de cambios
 
+### v2.20.13
+
+**Correcciones**
+- **models** Se unificaron los nombres antiguos "Gemini 4 X" y actuales "Gemini X" en un solo modelo en Resumen, Solicitudes, Precios y filtros (#771, PR #775)
+
 ### v2.20.12
 
 **Novedades**
@@ -337,6 +342,9 @@ Las extensiones siguientes son mantenidas y publicadas de forma independiente po
 - **hooks** Desactivación automática del gancho de activación cuando los subagentes externos están apagados para evitar iniciar Node en llamadas MCP normales (#757)
 - **i18n** Compatibilidad con las etiquetas oficiales multilingües de Antigravity 2.42.0 para duración de trabajo y ocultación del equipo local en la barra lateral
 
+<details>
+<summary>v2.20.10 / v2.20.0</summary>
+
 ### v2.20.10
 
 **Novedades**
@@ -348,9 +356,6 @@ Las extensiones siguientes son mantenidas y publicadas de forma independiente po
 - **preview** Corrección del fallo en la vista previa de Office cuando un atributo entre comillas contiene un carácter `>` sin escapar (PR #730)
 - **wsl** Corrección del análisis de montajes de unidades WSL cuando no sigue un delimitador de opciones tras la raíz de la unidad (PR #737)
 - **update** Corrección en la comparación de versiones para no tratar cadenas de versión inválidas como orden válido (PR #736)
-
-<details>
-<summary>v2.20.9 / v2.20.0</summary>
 
 ### v2.20.9
 

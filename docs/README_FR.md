@@ -318,6 +318,11 @@ Les extensions ci-dessous sont maintenues et publiées indépendamment par des a
 
 ## Historique des versions
 
+### v2.20.13
+
+**Corrections**
+- **models** Fusion des noms de modèles anciens « Gemini 4 X » et actuels « Gemini X » en une seule entrée dans Aperçu, Requêtes, Tarifs et les filtres (#771, PR #775)
+
 ### v2.20.12
 
 **Nouveautés**
@@ -337,6 +342,9 @@ Les extensions ci-dessous sont maintenues et publiées indépendamment par des a
 - **hooks** Désactivation automatique du crochet de réveil lorsque les sous-agents externes sont désactivés pour éviter les lancements Node inutiles sur les appels MCP (#757)
 - **i18n** Compatibilité avec les libellés officiels multilingues d'Antigravity 2.42.0 pour la durée de travail et le masquage du sous-titre local dans la barre latérale
 
+<details>
+<summary>v2.20.10 / v2.20.0</summary>
+
 ### v2.20.10
 
 **Nouveautés**
@@ -348,9 +356,6 @@ Les extensions ci-dessous sont maintenues et publiées indépendamment par des a
 - **preview** Correction de l'échec de l'aperçu Office lorsque des attributs entre guillemets contiennent un caractère `>` non échappé (PR #730)
 - **wsl** Correction de l'analyse des points de montage WSL lorsqu'aucun séparateur d'options ne suit la racine du lecteur (PR #737)
 - **update** Correction des comparaisons de versions qui traitaient à tort les chaînes invalides comme un ordre valide (PR #736)
-
-<details>
-<summary>v2.20.9 / v2.20.0</summary>
 
 ### v2.20.9
 

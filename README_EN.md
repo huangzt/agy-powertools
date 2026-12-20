@@ -318,6 +318,11 @@ The extensions below are maintained and published independently by community aut
 
 ## Changelog
 
+### v2.20.13
+
+**Bug Fixes**
+- **models** Merge legacy "Gemini 4 X" and current "Gemini X" model names into one canonical entry across Overview, Requests, Pricing, and filters (#771, PR #775)
+
 ### v2.20.12
 
 **Features**
@@ -337,6 +342,9 @@ The extensions below are maintained and published independently by community aut
 - **hooks** Disable the external wakeup hook whenever External Subagents is turned off so ordinary MCP tool calls avoid spawning an extra Node process (#757)
 - **i18n** Support Antigravity 2.42.0 official localized "Worked for" duration labels and local machine sidebar subtitles across languages
 
+<details>
+<summary>v2.20.10 / v2.20.0</summary>
+
 ### v2.20.10
 
 **Features**
@@ -348,9 +356,6 @@ The extensions below are maintained and published independently by community aut
 - **preview** Fix Office document preview failing when quoted document attributes contain unescaped `>` characters (PR #730)
 - **wsl** Fix WSL drive mount parsing misreading drive roots when no option delimiter follows (PR #737)
 - **update** Fix version comparisons treating invalid version strings as valid ordering matches (PR #736)
-
-<details>
-<summary>v2.20.9 / v2.20.0</summary>
 
 ### v2.20.9
 
