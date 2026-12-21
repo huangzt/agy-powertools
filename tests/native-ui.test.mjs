@@ -20817,3 +20817,367 @@ test('native-host includes convActions in installScopeHooks hookVars and native-
   assert.match(hostSrc, /names\.convActions/);
   assert.match(bindingsSrc, /convActions:names\.convActions/);
 });
+
+test('Issue #772/#778: ComposerExternalWorkersPill and ComposerWorkingBeam surface active/waiting external subagents cleanly above the composer without DOM thrash', async () => {
+  const p = page(true);
+  p.context.location.pathname = '/c/conv-772';
+  const renderedByKind = new Map();
+  let insertCount = 0;
+
+  const makeEl = (tag = 'div') => {
+    const el = {
+      tagName: tag.toUpperCase(),
+      dataset: {},
+      style: {},
+      children: [],
+      childNodes: [],
+      parentElement: null,
+      nextSibling: null,
+      isConnected: true,
+      className: '',
+      setAttribute() {},
+      removeAttribute() {},
+      addEventListener() {},
+      removeEventListener() {},
+      closest: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getBoundingClientRect: () => ({ width: 640, height: 108 }),
+      insertBefore(child, ref) {
+        insertCount++;
+        if (child.parentElement && child.parentElement !== el) {
+          const prevIdx = child.parentElement.children.indexOf(child);
+          if (prevIdx >= 0) child.parentElement.children.splice(prevIdx, 1);
+        }
+        const existing = el.children.indexOf(child);
+        if (existing >= 0) el.children.splice(existing, 1);
+        const idx = ref ? el.children.indexOf(ref) : -1;
+        if (idx >= 0) el.children.splice(idx, 0, child);
+        else el.children.push(child);
+        child.parentElement = el;
+        child.isConnected = el.isConnected;
+        el.childNodes = el.children;
+        for (let i = 0; i < el.children.length; i++) {
+          el.children[i].nextSibling = el.children[i + 1] || null;
+        }
+        return child;
+      },
+      append(child) { return el.insertBefore(child, null); },
+      remove() {
+        if (!el.parentElement) return;
+        const parent = el.parentElement;
+        const idx = parent.children.indexOf(el);
+        if (idx >= 0) parent.children.splice(idx, 1);
+        el.parentElement = null;
+        el.isConnected = false;
+        parent.childNodes = parent.children;
+        for (let i = 0; i < parent.children.length; i++) {
+          parent.children[i].nextSibling = parent.children[i + 1] || null;
+        }
+      }
+    };
+    return el;
+  };
+
+  const composerColumn = makeEl('div');
+  const card = makeEl('div');
+  composerColumn.append(card);
+  const btwColumn = makeEl('div');
+  const btwCard = makeEl('div');
+  btwCard.closest = sel => (sel.includes('side-question-tab-conversation') ? btwCard : null);
+  btwColumn.append(btwCard);
+
+  const model = {
+    isConnected: true,
+    textContent: 'Gemini 4 Neon',
+    parentElement: makeEl('div'),
+    nextSibling: null,
+    closest: sel => (sel === '.surface-composer-card' ? card : null)
+  };
+  const btwModel = {
+    isConnected: true,
+    textContent: 'Gemini 4 Neon',
+    parentElement: makeEl('div'),
+    nextSibling: null,
+    closest: sel => (sel === '.surface-composer-card' ? btwCard : null)
+  };
+  p.document.body = makeEl('body');
+  p.document.createElement = tag => makeEl(tag);
+  p.document.querySelectorAll = sel => {
+    if (sel === '[data-testid="model-selector-trigger"]') return [model, btwModel];
+    return [];
+  };
+  p.context.getComputedStyle = el => (el === composerColumn || el === btwColumn
+    ? { display: 'flex', flexDirection: 'column' }
+    : { borderRadius: '20px', display: 'flex' });
+
+  let idSeq = 0;
+  p.context.React = {
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children: children.flat() }),
+    Fragment: 'fragment',
+    useEffect(fn) { try { fn(); } catch {} },
+    useId: () => `:e${++idSeq}:`,
+    useRef: init => ({ current: init }),
+    useState: init => [typeof init === 'function' ? init() : init, () => {}],
+    useSyncExternalStore: (_, getSnap) => getSnap()
+  };
+  p.context.HC = props => ({ type: 'HC', props, children: props.children || [] });
+  p.context.IC = props => ({ type: 'IC', props, children: props.children || [] });
+  p.context.JC = props => ({ type: 'JC', props, children: props.children || [] });
+  p.context.dq = props => ({ type: 'dq', props, children: [] });
+  p.context.ReactDOM = {
+    createRoot(mount) {
+      return {
+        render(tree) {
+          const key = `${mount.dataset?.agyPowertoolsRoot || 'other'}:${mount.parentElement === btwColumn || mount.parentElement === btwCard ? 'btw' : 'main'}`;
+          renderedByKind.set(key, { mount, tree });
+        },
+        unmount() {
+          for (const [k, v] of renderedByKind) {
+            if (v.mount === mount) renderedByKind.delete(k);
+          }
+        }
+      };
+    }
+  };
+
+  let execStatus = 0;
+  p.context.__agyNativeAdapter.wrap = el => el;
+  p.context.__agyNativeAdapter.installPage = () => true;
+  p.context.__agyNativeAdapter.composerCascadeId = c => (c === btwCard ? 'conv-772' : 'conv-772');
+  p.context.__agyNativeAdapter.executionState = cid => (cid === 'conv-772'
+    ? { conversationId: 'conv-772', status: execStatus, notFullyIdle: false }
+    : null);
+  p.context.__agyNativeAdapter.router = () => ({ navigate() {}, subscribe: () => () => {} });
+
+  let currentSettings = {
+    enabled: true,
+    language: 'zh-CN',
+    externalSubagents: true,
+    composerWorkingBeam: true,
+    composerWorkingBeamPalette: 'gemini',
+    composerGitBar: true,
+    contextRing: false,
+    speedStats: false
+  };
+  let workerStatusPayload = {
+    ok: true,
+    updatedAt: 1000,
+    active: [
+      {
+        sessionId: 'ext-codex-1',
+        parentConversationId: 'conv-772',
+        backend: 'codex',
+        model: 'gpt-5.4',
+        role: 'Code Reviewer',
+        status: 'running'
+      },
+      {
+        sessionId: 'ext-other-conv',
+        parentConversationId: 'conv-other',
+        backend: 'claude',
+        role: 'Other Chat Worker',
+        status: 'running'
+      }
+    ],
+    recent: []
+  };
+  let openSettingsEnv = null;
+  p.context.__agyPanels = env => {
+    openSettingsEnv = env;
+    return {
+      ManagementPage: () => null,
+      OverviewExternalWorkers: () => null,
+      SubagentWorkspaceView: () => null,
+      SubagentAuxTab: () => null,
+      dispose() {}
+    };
+  };
+
+  p.context.__agyPowertoolsHost = raw => {
+    const req = JSON.parse(raw);
+    queueMicrotask(() => {
+      if (req.method === 'settings.get') {
+        p.context.__agyPowertoolsReceive(req.id, currentSettings);
+      } else if (req.method === 'settings.set') {
+        currentSettings = { ...currentSettings, ...(req.patch || {}) };
+        p.context.__agyPowertoolsReceive(req.id, currentSettings);
+      } else if (req.method === 'external.workers.status') {
+        p.context.__agyPowertoolsReceive(req.id, workerStatusPayload);
+      } else if (req.method === 'git.context') {
+        const git = { repoName: 'agy-powertools', folderName: 'agy-powertools', branch: 'beta', path: '/repo' };
+        p.context.__agyPowertoolsReceive(req.id, {
+          ok: true,
+          git,
+          workspace: {
+            git,
+            folders: [{ name: 'agy-powertools', path: '/repo', git }]
+          }
+        });
+      } else if (req.method === 'state') {
+        p.context.__agyPowertoolsReceive(req.id, { conversationId: req.conversationId, turns: [], stateRev: 1 });
+      } else {
+        p.context.__agyPowertoolsReceive(req.id, { ok: true });
+      }
+    });
+  };
+
+  const renderTree = node => {
+    if (!node || typeof node !== 'object') return node;
+    if (Array.isArray(node)) return node.map(renderTree);
+    if (typeof node.type === 'function') {
+      const states = [];
+      let idx = 0;
+      const prevState = p.context.React.useState;
+      const prevEffect = p.context.React.useEffect;
+      p.context.React.useState = init => {
+        const i = idx++;
+        if (!(i in states)) states[i] = typeof init === 'function' ? init() : init;
+        return [states[i], v => { states[i] = typeof v === 'function' ? v(states[i]) : v; }];
+      };
+      p.context.React.useEffect = fn => { try { fn(); } catch {} };
+      try {
+        node.type({ ...(node.props || {}), children: node.children });
+        idx = 0;
+        p.context.React.useEffect = () => {};
+        return renderTree(node.type({ ...(node.props || {}), children: node.children }));
+      } finally {
+        p.context.React.useState = prevState;
+        p.context.React.useEffect = prevEffect;
+      }
+    }
+    return { ...node, children: (Array.isArray(node.children) ? node.children : [node.children]).map(renderTree) };
+  };
+  const findNodes = (node, pred, out = []) => {
+    if (!node || typeof node !== 'object') return out;
+    if (Array.isArray(node)) { node.forEach(n => findNodes(n, pred, out)); return out; }
+    if (pred(node)) out.push(node);
+    findNodes(node.children, pred, out);
+    return out;
+  };
+  const collectText = node => {
+    if (typeof node === 'string' || typeof node === 'number') return String(node);
+    if (!node || typeof node !== 'object') return '';
+    if (Array.isArray(node)) return node.map(collectText).join(' ');
+    return collectText(node.children);
+  };
+
+  vm.runInContext(source, p.context);
+  await new Promise(r => setTimeout(r, 40));
+
+  // 1. Coexistence with ComposerGitPill: SINGLE unified row inside composer-git (no stacked second bar), zero DOM ping-pong, never /btw
+  assert.ok(renderedByKind.has('composer-git:main'), 'main composer should mount unified composer-git row');
+  assert.equal(renderedByKind.has('composer-ext-workers:main'), false, 'must NOT stack a second composer-ext-workers row when composer-git is visible');
+  assert.equal(renderedByKind.has('composer-ext-workers:btw'), false, '/btw composer must not mount external workers bar');
+  assert.deepEqual(
+    composerColumn.children.map(c => c === card ? 'card' : c.dataset?.agyPowertoolsRoot),
+    ['composer-git', 'card']
+  );
+  const pillTree1 = renderTree(renderedByKind.get('composer-git:main').tree);
+  const pillBtn1 = findNodes(pillTree1, n => n.props?.['data-testid'] === 'agy-composer-ext-workers-pill')[0];
+  assert.ok(pillBtn1, 'external subagent trigger must render inline inside composer-git bar');
+  assert.equal(pillBtn1.props['data-tone'], 'running');
+  assert.equal(pillBtn1.props['data-count'], '1');
+  const pillText1 = collectText(pillBtn1);
+  assert.match(pillText1, /Codex 子智能体运行中/);
+  assert.match(pillText1, /Code Reviewer/);
+  assert.equal(/[\u00b7\u2022\u2027\u30fb]/.test(pillText1), false);
+
+  const insertsBeforeRemount = insertCount;
+  p.context.__agyPowertools.syncSettings(currentSettings);
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(insertCount, insertsBeforeRemount, 'repeated mount ticks must not cause DOM churn');
+
+  // Beam stays active on main composer when main agent is idle, never activates on /btw
+  const haloMain1 = renderTree(renderedByKind.get('quota-halo:main').tree);
+  const beamMain1 = findNodes(haloMain1, n => n.props?.['data-testid'] === 'agy-composer-working-beam')[0];
+  assert.equal(beamMain1.props['data-active'], 'true');
+  assert.equal(beamMain1.props['data-palette'], 'gemini');
+  const haloBtw1 = renderTree(renderedByKind.get('quota-halo:btw').tree);
+  const beamBtw1 = findNodes(haloBtw1, n => n.props?.['data-testid'] === 'agy-composer-working-beam')[0];
+  assert.equal(beamBtw1.props['data-active'], 'false');
+
+  // Clicking single-worker trigger opens that worker in the aux pane
+  pillBtn1.props.onClick();
+  assert.equal(openSettingsEnv?.activeAuxSubagent?.(), 'ext-codex-1');
+
+  // 2. When composerGitBar is off, standalone borderless composer-ext-workers bar mounts in the same single-row slot
+  currentSettings = { ...currentSettings, composerGitBar: false };
+  p.context.__agyPowertools.syncSettings(currentSettings);
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(renderedByKind.has('composer-git:main'), false);
+  assert.ok(renderedByKind.has('composer-ext-workers:main'), 'standalone composer-ext-workers bar mounts when git bar is off');
+  assert.deepEqual(
+    composerColumn.children.map(c => c === card ? 'card' : c.dataset?.agyPowertoolsRoot),
+    ['composer-ext-workers', 'card']
+  );
+
+  // 3. Multiple workers with one waiting: waiting tone, waiting beam when main idle, popover lists waiting first
+  workerStatusPayload = {
+    ok: true,
+    updatedAt: 2000,
+    active: [
+      {
+        sessionId: 'ext-codex-1',
+        parentConversationId: 'conv-772',
+        backend: 'codex',
+        model: 'gpt-5.4',
+        role: 'Code Reviewer',
+        status: 'running'
+      },
+      {
+        sessionId: 'ext-claude-2',
+        parentConversationId: 'conv-772',
+        backend: 'claude',
+        model: 'claude-sonnet-4-6',
+        role: 'API Designer',
+        status: 'running',
+        pendingQuestion: { id: 'q1', prompt: 'Pick auth mode' }
+      }
+    ],
+    recent: []
+  };
+  await openSettingsEnv.getExternalWorkerStatus({ conversationId: 'conv-772' });
+  await new Promise(r => setTimeout(r, 20));
+
+  const pillTree2 = renderTree(renderedByKind.get('composer-ext-workers:main').tree);
+  const pillBtn2 = findNodes(pillTree2, n => n.props?.['data-testid'] === 'agy-composer-ext-workers-pill')[0];
+  assert.equal(pillBtn2.props['data-tone'], 'waiting');
+  assert.equal(pillBtn2.props['data-count'], '2');
+  const pillText2 = collectText(pillBtn2);
+  assert.match(pillText2, /外部子智能体等待回复/);
+  assert.match(pillText2, /共 2 个/);
+  const rows2 = findNodes(pillTree2, n => String(n.props?.['data-testid'] || '').startsWith('agy-composer-ext-row-'));
+  assert.deepEqual(rows2.map(r => r.props['data-testid']), ['agy-composer-ext-row-ext-claude-2', 'agy-composer-ext-row-ext-codex-1']);
+  rows2[0].props.onClick();
+  assert.equal(openSettingsEnv?.activeAuxSubagent?.(), 'ext-claude-2');
+
+  const haloMain2 = renderTree(renderedByKind.get('quota-halo:main').tree);
+  const beamMain2 = findNodes(haloMain2, n => n.props?.['data-testid'] === 'agy-composer-working-beam')[0];
+  assert.equal(beamMain2.props['data-active'], 'true');
+  assert.equal(beamMain2.props['data-palette'], 'waiting', 'idle main agent with waiting external worker uses amber waiting beam');
+
+  // Main agent running keeps user's chosen palette
+  execStatus = 2;
+  p.context.__agyPowertools.syncSettings(currentSettings);
+  const haloMainRunning = renderTree(renderedByKind.get('quota-halo:main').tree);
+  const beamMainRunning = findNodes(haloMainRunning, n => n.props?.['data-testid'] === 'agy-composer-working-beam')[0];
+  assert.equal(beamMainRunning.props['data-palette'], 'gemini');
+  execStatus = 0;
+
+  // 4. Completing workers via newer global heartbeat supersedes stale per-conv cache, unmounts bar, and turns off beam
+  workerStatusPayload = {
+    ok: true,
+    updatedAt: 3000,
+    active: [],
+    recent: [{ sessionId: 'ext-codex-1', parentConversationId: 'conv-772', status: 'completed' }]
+  };
+  await openSettingsEnv.getExternalWorkerStatus({});
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(renderedByKind.has('composer-ext-workers:main'), false, 'completed workers must unmount the composer bar');
+  const haloMainDone = renderTree(renderedByKind.get('quota-halo:main').tree);
+  const beamMainDone = findNodes(haloMainDone, n => n.props?.['data-testid'] === 'agy-composer-working-beam')[0];
+  assert.equal(beamMainDone.props['data-active'], 'false');
+
+  p.context.__agyPowertools.dispose();
+});

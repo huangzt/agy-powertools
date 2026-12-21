@@ -1227,15 +1227,92 @@ test('Issue #96 & PR #103: nested data links, home symlinks, dangling/volume-roo
     s2.clean();
   }
 
-  // 3. Symlinked home directory is rejected by maintenancePaths / installPlugin
+  // 3. Symlinked home directory is rejected when allowRootLink is false or target is invalid (dangling/file)
   const s3 = sandbox();
   try {
     const linkedHome = join(s3.root, 'linked-home');
     symlinkSync(s3.home, linkedHome, linkType);
-    assert.throws(() => maintenancePaths(linkedHome), /符号链接/);
-    await assert.rejects(() => installPlugin({ bundle: older, home: linkedHome, stop }), /符号链接/);
+    assert.throws(() => maintenancePaths(linkedHome, { allowRootLink: false }), /符号链接/);
+    const danglingHome = join(s3.root, 'dangling-home-link');
+    symlinkSync(join(s3.root, 'does-not-exist-home'), danglingHome, linkType);
+    assert.throws(() => maintenancePaths(danglingHome), /符号链接/);
+    await assert.rejects(() => installPlugin({ bundle: older, home: danglingHome, stop }), /符号链接/);
   } finally {
     s3.clean();
+  }
+
+  // 3b. Issue #779: valid directory junction/symlink for USERPROFILE/home (including non-ASCII real target) works end-to-end with TOCTOU pinning
+  const s3b = sandbox('agy-home-link-');
+  try {
+    const realNonAsciiHome = join(s3b.root, '佘洋阳');
+    mkdirSync(join(realNonAsciiHome, '.gemini', 'config'), { recursive: true });
+    atomicJson(join(realNonAsciiHome, '.gemini', 'config', 'config.json'), { plugins: { other: { enabled: true } } });
+    const asciiHomeLink = join(s3b.root, 'SheYang');
+    symlinkSync(realNonAsciiHome, asciiHomeLink, linkType);
+    const resolvedRealHome = realpathSync.native ? realpathSync.native(realNonAsciiHome) : realpathSync(realNonAsciiHome);
+    const pinned = maintenancePaths(asciiHomeLink);
+    assert.equal(pinned.home, resolvedRealHome);
+    assert.equal(pinned.logicalHome, resolve(asciiHomeLink));
+    assert.equal(pinned.root, join(resolvedRealHome, '.gemini'));
+
+    // Fresh install + in-app update + uninstall succeed through the home junction
+    const installed = await installPlugin({ bundle: older, home: asciiHomeLink, stop });
+    assert.equal(installed.version, older.version);
+    assert.equal(JSON.parse(readFileSync(join(realNonAsciiHome, '.gemini', 'config', 'plugins', 'agy-powertools', 'plugin.json'), 'utf8')).version, older.version);
+
+    const bytes = encodePackage(newer), name = releaseName(newer.version);
+    let plan;
+    await startUpdate({
+      home: asciiHomeLink,
+      currentVersion: older.version,
+      expectedVersion: newer.version,
+      project: { githubUrl: 'https://github.com/test/project' },
+      fetcher: async () => Response.json({ tag_name: 'v' + newer.version, assets: [{ name, state: 'uploaded', digest: 'sha256:' + sha256(bytes) }] }),
+      launch: async (script, file) => {
+        assert.ok(existsSync(script));
+        plan = acknowledgeUpdate(file);
+        return process.pid;
+      }
+    });
+    assert.equal((await updateStatus(asciiHomeLink)).status, 'preparing');
+    await runUpdateJob(plan, {
+      fetcher: async () => new Response(bytes),
+      verify: async ({ paths: p, version }) => {
+        assert.equal(JSON.parse(readFileSync(join(p.installed, 'plugin.json'), 'utf8')).version, version);
+      }
+    });
+    assert.equal((await updateStatus(asciiHomeLink)).status, 'completed');
+    assert.equal(JSON.parse(readFileSync(join(realNonAsciiHome, '.gemini', 'config', 'plugins', 'agy-powertools', 'plugin.json'), 'utf8')).version, newer.version);
+
+    // Mid-operation TOCTOU swap of the home junction is caught without touching the swapped target
+    const swappedHome = join(s3b.root, 'swapped-home');
+    mkdirSync(join(swappedHome, '.gemini', 'config', 'plugins', 'agy-powertools'), { recursive: true });
+    writeFileSync(join(swappedHome, '.gemini', 'sentinel.txt'), 'untouched');
+    await assert.rejects(() => installPlugin({
+      bundle: original,
+      home: asciiHomeLink,
+      stop: async () => {
+        unlinkSync(asciiHomeLink);
+        symlinkSync(swappedHome, asciiHomeLink, linkType);
+      }
+    }), /目录已更改/);
+    assert.equal(readFileSync(join(swappedHome, '.gemini', 'sentinel.txt'), 'utf8'), 'untouched');
+    unlinkSync(asciiHomeLink);
+    symlinkSync(realNonAsciiHome, asciiHomeLink, linkType);
+
+    // Nested plugin_data link under a junctioned home stays strictly rejected
+    const externalNested = join(s3b.root, 'external-nested');
+    mkdirSync(externalNested, { recursive: true });
+    const removed = await uninstallPlugin({ home: asciiHomeLink, purge: true, stop });
+    assert.equal(removed.removed, true);
+    assert.equal(lstatSync(asciiHomeLink).isSymbolicLink(), true);
+    const nestedPluginData = join(realNonAsciiHome, '.gemini', 'antigravity', 'plugin_data');
+    removeTreeEntries(nestedPluginData);
+    mkdirSync(join(realNonAsciiHome, '.gemini', 'antigravity'), { recursive: true });
+    symlinkSync(externalNested, nestedPluginData, linkType);
+    await assert.rejects(() => installPlugin({ bundle: older, home: asciiHomeLink, stop }), /符号链接/);
+  } finally {
+    s3b.clean();
   }
 
   // 4. Direct assertOwnedPath allowRootLink checks (dangling, volume-root, inner link, strict default)

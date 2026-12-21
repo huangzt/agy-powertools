@@ -4,6 +4,25 @@ import{renderAuxPaneHtml}from'../lib/sidecar-ui.mjs';
 import{formatRelativeTime,formatResetCountdown}from'../lib/account-helpers.mjs';
 import{createSettingsStore}from'../lib/settings.mjs';
 import{loadCustomI18n}from'../lib/native-host.mjs';
+test('Issue #784: Message from parent agent and From parent agent have accurate static translations across all 13 languages', () => {
+  const document = { nodeType: 9, createTreeWalker: () => ({ nextNode: () => null }), querySelectorAll: () => [] };
+  const context = vm.createContext({ document, NodeFilter: { SHOW_TEXT: 4 }, __agyToZhTw: toZhTw, MutationObserver: class { observe() {} disconnect() {} } });
+  vm.runInContext(readFileSync('lib/native-i18n.js', 'utf8'), context);
+  const t = context.__agyI18n.t;
+  assert.equal(t('Message from parent agent', 'zh-CN'), '来自父智能体的消息');
+  assert.equal(t('Message from parent agent', 'zh-TW'), '來自父智能體的訊息');
+  assert.equal(t('From parent agent', 'zh-CN'), '来自父智能体');
+  assert.equal(t('From parent agent', 'zh-TW'), '來自父智能體');
+  for (const language of SUPPORTED_LANGUAGES) {
+    if (language === 'zh-CN' || language === 'zh-TW' || language === 'en') continue;
+    const pack = getLocalePack(language);
+    assert.ok(pack?.entries?.['Message from parent agent'], `missing Message from parent agent in ${language}`);
+    assert.ok(pack?.entries?.['From parent agent'], `missing From parent agent in ${language}`);
+    assert.doesNotMatch(pack.entries['Message from parent agent'], /[\u00b7\u2022\u2027\u30fb]/u, language);
+    assert.doesNotMatch(pack.entries['From parent agent'], /[\u00b7\u2022\u2027\u30fb]/u, language);
+  }
+});
+
 test('the remote statistics hint is translated in every supported language', () => {
   const zh = '部分统计无法显示。请在远端服务器上安装 Node.js 22.13 或更高版本。';
   const tw = '部分統計資料無法顯示。請在遠端伺服器上安裝 Node.js 22.13 或更新版本。';
