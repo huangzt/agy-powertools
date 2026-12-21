@@ -193,8 +193,8 @@ test('pure helpers group families, respect effort order, and format combined tri
     executorOption: SAMPLE_EXECUTORS.find(e => e.value === 1559),
     groupedModels: SAMPLE_GROUPED
   });
-  assert.equal(parts1.prefix, 'Orchestrator');
-  assert.equal(parts1.summary, 'Neon XH / Helium XH');
+  assert.equal(parts1.prefix, 'Neon XH');
+  assert.equal(parts1.summary, '/ Helium XH');
   assert.ok(!parts1.summary.includes('·'));
   assert.ok(!parts1.tooltip.includes('·'));
 
@@ -203,7 +203,8 @@ test('pure helpers group families, respect effort order, and format combined tri
     executorOption: SAMPLE_EXECUTORS.find(e => e.value === 1405),
     groupedModels: SAMPLE_GROUPED
   });
-  assert.equal(parts2.summary, 'Neon XH / Sonnet 5.5 H');
+  assert.equal(parts2.prefix, 'Neon XH');
+  assert.equal(parts2.summary, '/ Sonnet 5.5 H');
 });
 
 test('desktop Scheme B menu injects vertical executor list, opens Level-3 submenu on hover, saves pref, and updates trigger', () => {
@@ -247,7 +248,7 @@ test('desktop Scheme B menu injects vertical executor list, opens Level-3 submen
     assert.equal(nativeLabel.getAttribute('data-agy-fork-orch-hidden'), 'true');
     assert.equal(nativeLabel.textContent, 'Orchestrator Gemini Neon Extra High');
     const forkLabel = trigger.querySelector('[data-testid="agy-orch-trigger-label"]');
-    assert.equal(forkLabel?.textContent, 'Orchestrator Neon XH / Helium XH');
+    assert.equal(forkLabel?.textContent, 'Neon XH / Helium XH');
     assert.ok(forkLabel?.hasAttribute('data-agy-ext-root'));
 
     // Hover Gemini Hydrogen -> Level-3 floating submenu appears with Medium & High
@@ -268,7 +269,7 @@ test('desktop Scheme B menu injects vertical executor list, opens Level-3 submen
     assert.equal(env.prefValues.orchestratorExecutorModel, 1526);
     assert.equal(env.getMenuOpen(), false);
     assert.equal(doc.querySelector('[data-testid="agy-orch-executor-submenu"]'), null);
-    assert.equal(trigger.querySelector('[data-testid="agy-orch-trigger-label"]')?.textContent, 'Orchestrator Neon XH / Hydrogen M');
+    assert.equal(trigger.querySelector('[data-testid="agy-orch-trigger-label"]')?.textContent, 'Neon XH / Hydrogen M');
 
     // Hovering native planner row closes our Level-3 submenu
     hydrogenRow.dispatchEvent(new dom.window.Event('mouseenter'));
