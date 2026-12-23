@@ -318,11 +318,28 @@ As extensões abaixo são mantidas e publicadas de forma independente por autore
 
 ## Registro de alterações
 
+### v2.20.20
+
+**Correções**
+- **prompt-enhance** O aprimoramento de prompts não remove mais referências `@arquivo` nem comandos de barra. Perguntas continuam sendo perguntas e não viram pedidos de alteração de código
+- **overview** Correção do painel de visão geral que sumia ao mover a janela entre telas com escalas diferentes (PR #832)
+- **proxy** Correção de proxies somente com senha, que perdiam a senha e não conectavam após reiniciar pelo aplicativo (PR #827)
+- **subagents** Correção da reativação da conversa original quando outra conversa já havia assumido a espera por um subagente externo (#828)
+
+### v2.20.19
+
+**Correções**
+- **translate** Correção da retradução completa dos blocos de raciocínio após o término. Os parágrafos já traduzidos são mantidos e apenas os que faltam são traduzidos (#822)
+- **remote-control** Correção da ausência de contexto, velocidade e uso em conversas longas do Remote Control. Em conversas extremamente longas, eles ainda podem não aparecer (PR #810)
+
 ### v2.20.18
 
 **Correções**
 - **compat** Adaptação à nova estrutura de linhas de configuração do Antigravity 2.43.0, corrigindo o bloqueio de compatibilidade que impedia o carregamento do plugin após a atualização (#817, #819, PR #812)
 - **i18n** Suporte à interface multilíngue oficial do Antigravity 2.42+ / 2.43.0 para estilos de grupos na barra lateral, menu de contexto, cópia apenas da resposta final, detecção de estado em tempo real e rótulos de duração em turco (PR #821)
+
+<details>
+<summary>v2.20.17 / v2.20.0</summary>
 
 ### v2.20.17
 
@@ -343,9 +360,6 @@ As extensões abaixo são mantidas e publicadas de forma independente por autore
 - **providers** Aumentado o limite de tamanho da chave de API de provedores personalizados de 512 para 8192 caracteres, com aviso ao ignorar registros inválidos (#801, PR #802)
 - **intent** Aumentado o orçamento de tokens de saída para modelos de raciocínio Gemini na previsão de entrada, evitando sugestões vazias (#795, PR #796)
 - **macos** Detecção de pacotes Antigravity.app renomeados ou reempacotados pelo identificador do aplicativo em vez de apenas pelo nome do arquivo (PR #786)
-
-<details>
-<summary>v2.20.15 / v2.20.0</summary>
 
 ### v2.20.15
 

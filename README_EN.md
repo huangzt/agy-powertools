@@ -318,11 +318,28 @@ The extensions below are maintained and published independently by community aut
 
 ## Changelog
 
+### v2.20.20
+
+**Bug Fixes**
+- **prompt-enhance** Fix prompt enhancement dropping `@file` references and slash commands. Questions now stay questions instead of turning into requests to change code
+- **overview** Fix the Overview panel disappearing after the window moves between displays with different scaling (PR #832)
+- **proxy** Fix password-only proxies losing their password and failing to connect after an in-app restart (PR #827)
+- **subagents** Fix the original conversation being woken when another conversation had taken over waiting on an external subagent (#828)
+
+### v2.20.19
+
+**Bug Fixes**
+- **translate** Fix whole thinking blocks being translated again after thinking ends. Finished paragraphs are kept and only missing ones are translated (#822)
+- **remote-control** Fix long Remote Control conversations not showing context, speed, and usage. Extremely long conversations may still not show them (PR #810)
+
 ### v2.20.18
 
 **Bug Fixes**
 - **compat** Support the updated Antigravity 2.43.0 settings row structure, fixing the compatibility guard error that blocked plugin startup after updating (#817, #819, PR #812)
 - **i18n** Support Antigravity 2.42+ / 2.43.0 official localized UI for sidebar group styling, conversation right-click menus, Copy final answer only, live session state detection, and Turkish duration labels (PR #821)
+
+<details>
+<summary>v2.20.17 / v2.20.0</summary>
 
 ### v2.20.17
 
@@ -343,9 +360,6 @@ The extensions below are maintained and published independently by community aut
 - **providers** Raise the custom provider API key limit from 512 to 8192 characters and log a warning when skipping invalid stored entries (#801, PR #802)
 - **intent** Increase the output token budget for Gemini reasoning models in composer intent prediction so internal thinking does not leave empty suggestions (#795, PR #796)
 - **macos** Detect renamed or repackaged Antigravity app bundles by app identifier rather than filename alone (PR #786)
-
-<details>
-<summary>v2.20.15 / v2.20.0</summary>
 
 ### v2.20.15
 

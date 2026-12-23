@@ -318,11 +318,28 @@ Las extensiones siguientes son mantenidas y publicadas de forma independiente po
 
 ## Registro de cambios
 
+### v2.20.20
+
+**Correcciones**
+- **prompt-enhance** La mejora de prompts ya no elimina las referencias `@archivo` ni los comandos de barra. Las preguntas siguen siendo preguntas y no se convierten en peticiones de cambiar código
+- **overview** Se corrige la desaparición del panel de resumen al mover la ventana entre pantallas con distinta escala (PR #832)
+- **proxy** Se corrige que los proxies con solo contraseña la perdieran y no conectaran tras reiniciar desde la aplicación (PR #827)
+- **subagents** Se corrige que se reactivara la conversación original cuando otra había asumido la espera de un subagente externo (#828)
+
+### v2.20.19
+
+**Correcciones**
+- **translate** Se corrige la retraducción completa de los bloques de razonamiento al terminar. Los párrafos ya traducidos se conservan y solo se traducen los que faltan (#822)
+- **remote-control** Se corrige la falta de contexto, velocidad y uso en conversaciones largas de Remote Control. En conversaciones extremadamente largas aún pueden no mostrarse (PR #810)
+
 ### v2.20.18
 
 **Correcciones**
 - **compat** Adaptación a la nueva estructura de filas de ajustes en Antigravity 2.43.0 para corregir el bloqueo por compatibilidad al iniciar el plugin tras actualizar (#817, #819, PR #812)
 - **i18n** Compatibilidad con la interfaz multilingüe oficial de Antigravity 2.42+ / 2.43.0 para estilos de grupos laterales, menú contextual, copiar solo la respuesta final, estado en vivo y etiquetas de duración en turco (PR #821)
+
+<details>
+<summary>v2.20.17 / v2.20.0</summary>
 
 ### v2.20.17
 
@@ -343,9 +360,6 @@ Las extensiones siguientes son mantenidas y publicadas de forma independiente po
 - **providers** Ampliado el límite de longitud de claves API personalizadas de 512 a 8192 caracteres con aviso al omitir entradas guardadas no válidas (#801, PR #802)
 - **intent** Aumentado el límite de tokens de salida para modelos de razonamiento Gemini en la predicción de intención para evitar sugerencias vacías (#795, PR #796)
 - **macos** Reconocimiento de aplicaciones Antigravity renombradas o reempaquetadas mediante su identificador de aplicación y no solo por el nombre del archivo (PR #786)
-
-<details>
-<summary>v2.20.15 / v2.20.0</summary>
 
 ### v2.20.15
 
