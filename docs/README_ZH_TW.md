@@ -8,7 +8,7 @@
     <a href="https://github.com/WhiteBr1ck/agy-powertools/releases"><img src="https://img.shields.io/github/v/release/WhiteBr1ck/agy-powertools?label=Release&color=2563eb" height="20" alt="Release" /></a>
     <a href="https://github.com/WhiteBr1ck/agy-powertools/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhiteBr1ck/agy-powertools/ci.yml?label=CI" height="20" alt="CI" /></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/WhiteBr1ck/agy-powertools?label=License&color=16a34a" height="20" alt="MIT License" /></a>
-    <img src="https://img.shields.io/badge/Antigravity-2.33--2.42%2B-0f172a" height="20" alt="Antigravity 2.33-2.42+" />
+    <img src="https://img.shields.io/badge/Antigravity-2.33--2.43%2B-0f172a" height="20" alt="Antigravity 2.33-2.43+" />
     <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933" height="20" alt="Node.js >= 22.13" />
     <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WSL2-475569" height="20" alt="Platform" />
   </p>
@@ -318,6 +318,17 @@ sh ./install.sh
 
 ## 更新日誌
 
+### v2.20.18
+
+**問題修復**
+- **compat** 適配 Antigravity 2.43.0 的設定列結構變更，修復升級後觸發相容保護導致外掛無法載入的問題 (#817, #819, PR #812)
+- **i18n** 適配 Antigravity 2.42+ / 2.43.0 官方多語系介面下的側邊欄分組樣式同步、右鍵選單、僅複製最終回答、對話狀態讀取與土耳其語耗時標籤辨識 (PR #821)
+
+### v2.20.17
+
+**問題修復**
+- **overview** 修復重新整理帳號額度時概覽頁「本輪每週額度內用量」短暫閃動、在當天統計與整週統計之間來回切換的問題
+
 ### v2.20.16
 
 **新功能**
@@ -332,6 +343,9 @@ sh ./install.sh
 - **providers** 將自訂供應商 API 金鑰長度上限從 512 提升至 8192 字元，略過損毀項目時輸出警告提示 (#801, PR #802)
 - **intent** 提高 Gemini 推理模型在輸入框意圖預測中的輸出上限，修復思考耗盡額度導致回傳空建議的問題 (#795, PR #796)
 - **macos** 透過應用程式識別碼辨識更名或重新打包的 Antigravity.app，不再僅依檔名比對 (PR #786)
+
+<details>
+<summary>v2.20.15 / v2.20.0</summary>
 
 ### v2.20.15
 
@@ -352,9 +366,6 @@ sh ./install.sh
 - **install** 修復 Windows 下使用者主目錄為指向中文等實際目錄的目錄聯接時安裝與應用內更新報錯的問題 (#779)
 - **wsl** 修復 WSL2 環境下 Windows 中文使用者名稱導致的除錯連接埠路徑解析失敗 (PR #781)
 - **i18n** 修正全部 13 種語言中「Message from parent agent」的靜態譯文，避免被誤譯 (#784)
-
-<details>
-<summary>v2.20.13 / v2.20.0</summary>
 
 ### v2.20.13
 

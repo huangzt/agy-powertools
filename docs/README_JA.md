@@ -8,7 +8,7 @@
     <a href="https://github.com/WhiteBr1ck/agy-powertools/releases"><img src="https://img.shields.io/github/v/release/WhiteBr1ck/agy-powertools?label=Release&color=2563eb" height="20" alt="Release" /></a>
     <a href="https://github.com/WhiteBr1ck/agy-powertools/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/WhiteBr1ck/agy-powertools/ci.yml?label=CI" height="20" alt="CI" /></a>
     <a href="../LICENSE"><img src="https://img.shields.io/github/license/WhiteBr1ck/agy-powertools?label=License&color=16a34a" height="20" alt="MIT License" /></a>
-    <img src="https://img.shields.io/badge/Antigravity-2.33--2.42%2B-0f172a" height="20" alt="Antigravity 2.33-2.42+" />
+    <img src="https://img.shields.io/badge/Antigravity-2.33--2.43%2B-0f172a" height="20" alt="Antigravity 2.33-2.43+" />
     <img src="https://img.shields.io/badge/Node.js-%3E%3D22.13-339933" height="20" alt="Node.js >= 22.13" />
     <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20WSL2-475569" height="20" alt="Platform" />
   </p>
@@ -318,6 +318,17 @@ sh ./install.sh
 
 ## 変更履歴
 
+### v2.20.18
+
+**不具合修正**
+- **compat** Antigravity 2.43.0 の設定行コンポーネント変更に対応し、アップデート後に互換性保護が作動してプラグインを読み込めなくなる問題を修正 (#817, #819, PR #812)
+- **i18n** Antigravity 2.42+ / 2.43.0 の公式多言語 UI におけるサイドバーグループ表示の同期、右クリックメニュー、最終回答のみコピー、ライブ状態取得、およびトルコ語の所要時間ラベル認識を修正 (PR #821)
+
+### v2.20.17
+
+**不具合修正**
+- **overview** クォータ更新中も現在の週間集計期間を保持し、概要ページの週間使用量が当日集計と週間集計の間でちらつく不具合を修正
+
 ### v2.20.16
 
 **新機能**
@@ -332,6 +343,9 @@ sh ./install.sh
 - **providers** カスタムプロバイダーの API キー上限を 512 文字から 8192 文字へ引き上げ、不正な保存項目をスキップした際に警告を出力 (#801, PR #802)
 - **intent** 入力予測で Gemini 推論モデルの出力トークン上限を引き上げ、推論消費により候補が空になる不具合を修正 (#795, PR #796)
 - **macos** リネームや再パッケージされた Antigravity.app をファイル名だけでなくアプリ識別子でも検出するよう修正 (PR #786)
+
+<details>
+<summary>v2.20.15 / v2.20.0</summary>
 
 ### v2.20.15
 
@@ -352,9 +366,6 @@ sh ./install.sh
 - **install** Windows でユーザーホームが非 ASCII の実ディレクトリを指すジャンクションの場合にインストールや更新が失敗する不具合を修正 (#779)
 - **wsl** WSL2 環境で Windows ユーザー名に非 ASCII 文字が含まれるとデバッグポートの検出に失敗する不具合を修正 (PR #781)
 - **i18n** 全 13 言語で「Message from parent agent」の静的翻訳を修正 (#784)
-
-<details>
-<summary>v2.20.13 / v2.20.0</summary>
 
 ### v2.20.13
 
