@@ -457,3 +457,63 @@ test('unified OAuth credentials select unified client config and report clear cl
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('fetchRemoteAccountQuota sends X-Aicode-Account-Track for unified credentials and guards GOOGLE_TOS_NOT_SUPPORTED_BY_CLIENT', async () => {
+  const nowMs = Date.parse('2026-12-26T16:30:00Z');
+  const unifiedCred = JSON.stringify({
+    id_token_email: 'u@example.com',
+    auth_method: 'consumer',
+    unified: true,
+    token: { access_token: 'ya29.unified', refresh_token: '1//urt', expiry: '2026-12-26T18:00:00Z' }
+  });
+  const seenHeaders = [];
+  const res = await fetchRemoteAccountQuota({
+    credentialText: unifiedCred,
+    expectedEmail: 'u@example.com',
+    now: () => nowMs,
+    clientVersion: '2.43.0',
+    fetcher: async (url, init) => {
+      seenHeaders.push({ url, track: init.headers['X-Aicode-Account-Track'] });
+      if (url.includes(':loadCodeAssist')) {
+        return makeJsonResponse(200, {
+          cloudaicompanionProject: 'aicode-consumers',
+          paidTier: { id: 'g1-ultra-tier', name: 'Google AI Ultra' }
+        });
+      }
+      if (url.includes(':retrieveUserQuotaSummary')) {
+        return makeJsonResponse(200, {
+          groups: [
+            { displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.45, resetTime: '2026-12-27T02:54:13Z' }] },
+            { displayName: 'Claude and GPT models', buckets: [{ bucketId: '3p-weekly', window: 'weekly', remainingFraction: 1 }] }
+          ]
+        });
+      }
+      return makeJsonResponse(404, {});
+    }
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.groups[0].buckets[0].remainingFraction, 0.45);
+  assert.ok(seenHeaders.length >= 2);
+  assert.ok(seenHeaders.every(h => h.track === 'consumer'));
+
+  // Must refuse to overwrite quotas if loadCodeAssist rejects client TOS without project/tier
+  let summaryCalled = false;
+  const blocked = await fetchRemoteAccountQuota({
+    credentialText: unifiedCred,
+    expectedEmail: 'u@example.com',
+    now: () => nowMs,
+    endpoints: ['https://daily-cloudcode-pa.googleapis.com'],
+    fetcher: async url => {
+      if (url.includes(':loadCodeAssist')) {
+        return makeJsonResponse(200, {
+          ineligibleTiers: [{ reasonCode: 'GOOGLE_TOS_NOT_SUPPORTED_BY_CLIENT' }]
+        });
+      }
+      summaryCalled = true;
+      return makeJsonResponse(200, { groups: [{ displayName: 'All Models', buckets: [{ bucketId: 'x', remainingFraction: 1 }] }] });
+    }
+  });
+  assert.equal(blocked.ok, false);
+  assert.equal(summaryCalled, false);
+  assert.match(blocked.error, /GOOGLE_TOS_NOT_SUPPORTED_BY_CLIENT/);
+});
