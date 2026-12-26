@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAccountsStore } from '../lib/accounts.mjs';
 import { subscriptionIdentity } from '../lib/dashboard.mjs';
 import {
   parseOAuthCredential,
+  resolveOAuthClientConfig,
   exchangeRefreshToken,
   normalizeQuotaSummaryPayload,
   normalizeAvailableModelsPayload,
@@ -401,6 +402,57 @@ test('refreshAccountsRemoteQuotas updates inactive accounts without overwriting 
     const after5x = store.list().accounts.find(a => a.id === backupId);
     assert.equal(subscriptionIdentity(after5x.tier).multiplier, 5);
     assert.equal(subscriptionIdentity(after5x.tier).style, 'ultra5');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('unified OAuth credentials select unified client config and report clear clientMismatch error on unauthorized_client', async () => {
+  const unifiedCred = parseOAuthCredential(JSON.stringify({
+    id_token_email: 'u@example.com',
+    unified: true,
+    token: { access_token: 'ya29.old', refresh_token: '1//urt', expiry: '2026-11-28T00:00:00Z' }
+  }));
+  assert.equal(unifiedCred.unified, true);
+  assert.equal(parseOAuthCredential(JSON.stringify({ token: { access_token: 'a' } })).unified, false);
+
+  const dir = mkdtempSync(join(tmpdir(), 'agy-unified-oauth-'));
+  try {
+    writeFileSync(join(dir, 'oauth-client.json'), JSON.stringify({
+      clientId: 'legacy-id',
+      clientSecret: 'legacy-secret',
+      unified: { clientId: 'unified-id', clientSecret: 'unified-secret' }
+    }));
+    assert.deepEqual(resolveOAuthClientConfig({ dataDir: dir, env: {}, unified: false }), {
+      clientId: 'legacy-id',
+      clientSecret: 'legacy-secret'
+    });
+    assert.deepEqual(resolveOAuthClientConfig({ dataDir: dir, env: {}, unified: true }), {
+      clientId: 'unified-id',
+      clientSecret: 'unified-secret'
+    });
+
+    // Incomplete unified block must not mix with legacy secret
+    writeFileSync(join(dir, 'oauth-client.json'), JSON.stringify({
+      clientId: 'legacy-id',
+      clientSecret: 'legacy-secret',
+      unified: { clientId: 'only-id' }
+    }));
+    assert.deepEqual(resolveOAuthClientConfig({ dataDir: dir, env: {}, unified: true }), {
+      clientId: 'legacy-id',
+      clientSecret: 'legacy-secret'
+    });
+
+    const mismatch = await exchangeRefreshToken({
+      refreshToken: '1//urt',
+      dataDir: dir,
+      env: {},
+      unified: true,
+      fetcher: async () => makeJsonResponse(401, { error: 'unauthorized_client', error_description: 'Unauthorized' })
+    });
+    assert.equal(mismatch.ok, false);
+    assert.equal(mismatch.clientMismatch, true);
+    assert.match(mismatch.error, /unified|统一登录/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

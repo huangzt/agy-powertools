@@ -473,3 +473,120 @@ test('fork ui-extension renders reset countdowns in sidebar account popover and 
     runtime.dispose();
   }
 });
+
+test('fork ui-extension replaces popover refresh button with refresh-all and surfaces remote errors', async () => {
+  const { JSDOM } = await import('jsdom');
+  const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
+    url: 'http://127.0.0.1:1234/',
+    pretendToBeVisual: true
+  });
+  const { window } = dom;
+  const { document } = window;
+
+  const popover = document.createElement('div');
+  popover.setAttribute('data-testid', 'agy-account-popover');
+  const header = document.createElement('div');
+  const nativeBtn = document.createElement('button');
+  nativeBtn.type = 'button';
+  nativeBtn.setAttribute('data-testid', 'agy-popover-refresh-quotas');
+  nativeBtn.setAttribute('aria-label', '刷新当前账号额度');
+  header.appendChild(nativeBtn);
+  const popList = document.createElement('div');
+  popList.className = 'pt-acct-pop-list';
+  popover.append(header, popList);
+  document.body.appendChild(popover);
+
+  let activeRefreshed = 0;
+  let loadCount = 0;
+  const forkCalls = [];
+  const sandbox = {
+    window,
+    document,
+    navigator: { userAgent: 'Antigravity/2.43.0' },
+    Node: window.Node,
+    Element: window.Element,
+    HTMLElement: window.HTMLElement,
+    Event: window.Event,
+    AbortController: window.AbortController,
+    MutationObserver: window.MutationObserver,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Map,
+    Set,
+    JSON,
+    Promise,
+    Error,
+    console
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.__agyForkHost = payloadRaw => {
+    const req = JSON.parse(payloadRaw);
+    forkCalls.push(req);
+    queueMicrotask(() => {
+      if (req.method === 'fork.settingsGet') {
+        sandbox.__agyForkReceive(req.id, { accountAutoRefresh: false, accountAutoRefreshMinutes: 30 });
+      } else if (req.method === 'fork.refreshRemoteQuotas') {
+        sandbox.__agyForkReceive(req.id, {
+          ok: false,
+          checked: 1,
+          refreshed: 0,
+          failed: 1,
+          skipped: 0,
+          errors: [{ accountId: 'acct-2', email: 'zhenting@example.com', authError: true, error: 'OAuth 客户端配置不匹配' }]
+        });
+      }
+    });
+  };
+
+  vm.runInNewContext(buildForkUiBundleSource(), sandbox);
+  const runtime = sandbox.__agyForkExtension.bootWithEnv({
+    options: () => ({ enabled: true, multiAccount: true, language: 'zh-CN' }),
+    accounts: () => ({
+      activeId: 'acct-1',
+      accounts: [
+        { id: 'acct-1', email: 'active@example.com', hasCredential: true },
+        { id: 'acct-2', email: 'zhenting@example.com', hasCredential: true }
+      ]
+    }),
+    refreshAccountQuotas: async () => { activeRefreshed++; },
+    loadAccounts: async () => { loadCount++; },
+    subscribe: () => () => {}
+  });
+
+  try {
+    assert.equal(nativeBtn.getAttribute('data-agy-fork-replaced'), 'true');
+    const allBtn = popover.querySelector('[data-testid="agy-fork-popover-refresh-all"]');
+    assert.ok(allBtn);
+    assert.equal(allBtn.getAttribute('aria-label'), '刷新所有账号额度');
+    assert.equal(allBtn.getAttribute('data-pt-tip'), '刷新所有账号额度');
+
+    allBtn.click();
+    await new Promise(resolve => setTimeout(resolve, 40));
+
+    assert.equal(activeRefreshed, 1);
+    assert.equal(loadCount, 1);
+    assert.ok(forkCalls.some(c => c.method === 'fork.refreshRemoteQuotas' && c.accountId === ''));
+
+    const errBar = popover.querySelector('[data-testid="agy-fork-popover-error"]');
+    assert.ok(errBar);
+    assert.match(errBar.textContent, /zh\*\*\*@example\.com: OAuth 客户端配置不匹配/);
+
+    errBar.querySelector('.agy-fork-error-close').click();
+    assert.equal(popover.querySelector('[data-testid="agy-fork-popover-error"]'), null);
+
+    runtime.dispose();
+    assert.equal(nativeBtn.getAttribute('data-agy-fork-replaced'), null);
+    assert.equal(popover.querySelector('[data-testid="agy-fork-popover-refresh-all"]'), null);
+  } finally {
+    runtime.dispose();
+  }
+});
