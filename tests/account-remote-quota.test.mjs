@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAccountsStore } from '../lib/accounts.mjs';
 import { subscriptionIdentity } from '../lib/dashboard.mjs';
+import { extractCredentialMeta } from '../lib/credential-vault.mjs';
 import {
   parseOAuthCredential,
   resolveOAuthClientConfig,
@@ -12,7 +13,9 @@ import {
   normalizeQuotaSummaryPayload,
   normalizeAvailableModelsPayload,
   fetchRemoteAccountQuota,
-  refreshAccountsRemoteQuotas
+  refreshAccountsRemoteQuotas,
+  buildAntigravityKeyringPayload,
+  importAccountFromRefreshToken
 } from '../lib/fork/remote-quota.mjs';
 
 function makeJsonResponse(status, body) {
@@ -516,4 +519,144 @@ test('fetchRemoteAccountQuota sends X-Aicode-Account-Track for unified credentia
   assert.equal(blocked.ok, false);
   assert.equal(summaryCalled, false);
   assert.match(blocked.error, /GOOGLE_TOS_NOT_SUPPORTED_BY_CLIENT/);
+});
+
+test('importAccountFromRefreshToken imports legacy and unified tokens, writes compatible keyring hashes, and updates existing email in-place', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-import-rt-'));
+  try {
+    writeFileSync(join(dir, 'oauth-client.json'), JSON.stringify({
+      clientId: 'legacy-id',
+      clientSecret: 'legacy-secret',
+      unified: { clientId: 'unified-id', clientSecret: 'unified-secret' }
+    }));
+
+    const written = new Map();
+    const nowMs = Date.parse('2026-12-27T01:00:00Z');
+    const seenTracks = [];
+
+    const fetcher = async (url, init) => {
+      if (url.includes('oauth2.googleapis.com/token')) {
+        const params = new URLSearchParams(String(init.body || ''));
+        const rt = params.get('refresh_token');
+        const cid = params.get('client_id');
+        if (rt === '1//legacy-rt' && cid === 'legacy-id') {
+          return makeJsonResponse(200, { access_token: 'ya29.legacy', expires_in: 3600 });
+        }
+        if (rt === '1//unified-rt' && cid === 'legacy-id') {
+          return makeJsonResponse(401, { error: 'unauthorized_client' });
+        }
+        if (rt === '1//unified-rt' && cid === 'unified-id') {
+          return makeJsonResponse(200, { access_token: 'ya29.unified', expires_in: 3600 });
+        }
+        return makeJsonResponse(400, { error: 'invalid_grant' });
+      }
+      if (url.includes('/oauth2/v2/userinfo')) {
+        return makeJsonResponse(200, {
+          email: 'Imported@Example.com',
+          name: 'Imported User',
+          picture: 'https://example.com/avatar.png'
+        });
+      }
+      if (url.includes(':loadCodeAssist')) {
+        seenTracks.push(init.headers['X-Aicode-Account-Track'] || '');
+        return makeJsonResponse(200, {
+          cloudaicompanionProject: 'aicode-consumers',
+          paidTier: {
+            id: 'g1-ultra-tier',
+            name: 'Google AI Ultra',
+            upgradeSubscriptionText: 'You are subscribed to the best Google AI plan.'
+          }
+        });
+      }
+      if (url.includes(':retrieveUserQuotaSummary')) {
+        return makeJsonResponse(200, {
+          groups: [
+            {
+              displayName: 'Gemini Models',
+              buckets: [
+                { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.92, resetTime: '2026-12-27T05:00:00Z' },
+                { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.64, resetTime: '2027-01-01T00:00:00Z' }
+              ]
+            },
+            {
+              displayName: 'Claude and GPT models',
+              buckets: [{ bucketId: '3p-weekly', window: 'weekly', remainingFraction: 1 }]
+            }
+          ]
+        });
+      }
+      return makeJsonResponse(404, {});
+    };
+
+    // 1. Import raw legacy refresh token
+    const res1 = await importAccountFromRefreshToken({
+      refreshTokenInput: '  1//legacy-rt  ',
+      alias: '备用号1',
+      dataDir: dir,
+      env: {},
+      now: () => nowMs,
+      fetcher,
+      wrapGoKeyringBase64: true,
+      writeCredential: (id, payload) => {
+        written.set(id, payload);
+        return { ok: true };
+      }
+    });
+    assert.equal(res1.ok, true);
+    assert.equal(res1.updated, false);
+    assert.equal(res1.account.email, 'imported@example.com');
+    assert.equal(res1.account.unified, false);
+    assert.equal(seenTracks[0], '');
+
+    const storedPayload1 = written.get(res1.account.id);
+    assert.ok(storedPayload1.startsWith('go-keyring-base64:'));
+    const vaultMeta1 = extractCredentialMeta(storedPayload1);
+    assert.equal(vaultMeta1.email, 'imported@example.com');
+    assert.match(vaultMeta1.refreshHash, /^[0-9a-f]{12}$/);
+
+    const store = createAccountsStore(dir);
+    const list1 = store.list();
+    assert.equal(list1.accounts.length, 1);
+    assert.equal(list1.accounts[0].alias, '备用号1');
+    assert.equal(list1.accounts[0].hasCredential, true);
+    assert.equal(list1.accounts[0].groups[0].buckets[0].remainingFraction, 0.92);
+    assert.equal(subscriptionIdentity(list1.accounts[0].tier).multiplier, 20);
+
+    // 2. Re-import same email with unified refresh token -> auto-fallback to unified client, sends X-Aicode-Account-Track: consumer, reuses account id
+    const res2 = await importAccountFromRefreshToken({
+      refreshTokenInput: '1//unified-rt',
+      alias: '升级统一号',
+      dataDir: dir,
+      env: {},
+      now: () => nowMs + 60_000,
+      fetcher,
+      wrapGoKeyringBase64: true,
+      writeCredential: (id, payload) => {
+        written.set(id, payload);
+        return { ok: true };
+      }
+    });
+    assert.equal(res2.ok, true);
+    assert.equal(res2.updated, true);
+    assert.equal(res2.account.id, res1.account.id);
+    assert.equal(res2.account.unified, true);
+    assert.equal(seenTracks[1], 'consumer');
+
+    const parsedStored2 = parseOAuthCredential(written.get(res2.account.id));
+    assert.equal(parsedStored2.unified, true);
+    assert.equal(parsedStored2.refreshToken, '1//unified-rt');
+
+    const built = buildAntigravityKeyringPayload({
+      accessToken: 'ya29.x',
+      refreshToken: '1//rt',
+      expiryMs: nowMs + 3600_000,
+      email: 'a@b.com',
+      unified: false,
+      wrapGoKeyringBase64: true
+    });
+    assert.match(built.credHash, /^[0-9A-F]{12}$/);
+    assert.equal(extractCredentialMeta(built.payloadText).refreshHash, built.refreshHash);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

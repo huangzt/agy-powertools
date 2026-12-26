@@ -590,3 +590,122 @@ test('fork ui-extension replaces popover refresh button with refresh-all and sur
     runtime.dispose();
   }
 });
+
+test('fork ui-extension enhances AddAccountModal with Refresh Token import mode', async () => {
+  const { JSDOM } = await import('jsdom');
+  const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
+    url: 'http://127.0.0.1:1234/',
+    pretendToBeVisual: true
+  });
+  const { window } = dom;
+  const { document } = window;
+
+  const dialog = document.createElement('div');
+  dialog.setAttribute('data-testid', 'agy-add-account-dialog');
+  const form = document.createElement('form');
+  const nativeDesc = document.createElement('div');
+  nativeDesc.className = 'pt-muted';
+  nativeDesc.textContent = 'Google OAuth flow';
+  const nativeActions = document.createElement('div');
+  let closed = 0;
+  const nativeCancel = document.createElement('button');
+  nativeCancel.type = 'button';
+  nativeCancel.setAttribute('data-testid', 'agy-add-account-cancel');
+  nativeCancel.addEventListener('click', () => { closed++; });
+  nativeActions.appendChild(nativeCancel);
+  form.append(nativeDesc, nativeActions);
+  dialog.appendChild(form);
+  document.body.appendChild(dialog);
+
+  let loadCount = 0;
+  const forkCalls = [];
+  const sandbox = {
+    window,
+    document,
+    navigator: { userAgent: 'Antigravity/2.43.0' },
+    Node: window.Node,
+    Element: window.Element,
+    HTMLElement: window.HTMLElement,
+    Event: window.Event,
+    AbortController: window.AbortController,
+    MutationObserver: window.MutationObserver,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Map,
+    Set,
+    JSON,
+    Promise,
+    Error,
+    console
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.__agyForkHost = payloadRaw => {
+    const req = JSON.parse(payloadRaw);
+    forkCalls.push(req);
+    queueMicrotask(() => {
+      if (req.method === 'fork.settingsGet') {
+        sandbox.__agyForkReceive(req.id, { accountAutoRefresh: false, accountAutoRefreshMinutes: 30 });
+      } else if (req.method === 'fork.importRefreshToken') {
+        sandbox.__agyForkReceive(req.id, {
+          ok: true,
+          updated: false,
+          account: { id: 'acct-new1', email: 'imp@example.com', alias: req.alias, unified: false }
+        });
+      }
+    });
+  };
+
+  vm.runInNewContext(buildForkUiBundleSource(), sandbox);
+  const runtime = sandbox.__agyForkExtension.bootWithEnv({
+    options: () => ({ enabled: true, multiAccount: true, language: 'zh-CN' }),
+    accounts: () => ({ activeId: 'acct-1', accounts: [] }),
+    loadAccounts: async () => { loadCount++; },
+    subscribe: () => () => {}
+  });
+
+  try {
+    const tabToken = dialog.querySelector('[data-testid="agy-fork-add-tab-token"]');
+    assert.ok(tabToken);
+    assert.equal(nativeDesc.getAttribute('data-agy-fork-add-hidden'), null);
+
+    // Switch to Import Refresh Token mode
+    tabToken.click();
+    assert.equal(nativeDesc.getAttribute('data-agy-fork-add-hidden'), 'true');
+    const tokenInput = dialog.querySelector('[data-testid="agy-fork-import-token-input"]');
+    const aliasInput = dialog.querySelector('[data-testid="agy-fork-import-alias-input"]');
+    const submitBtn = dialog.querySelector('[data-testid="agy-fork-import-submit"]');
+    assert.ok(tokenInput && aliasInput && submitBtn);
+
+    // Empty submit shows inline validation error
+    submitBtn.click();
+    assert.match(dialog.querySelector('[data-testid="agy-fork-import-error"]').textContent, /Refresh Token/);
+
+    // Fill and submit
+    tokenInput.value = '1//test-token';
+    aliasInput.value = '公司备用号';
+    submitBtn.click();
+    await new Promise(resolve => setTimeout(resolve, 40));
+
+    const rpc = forkCalls.find(c => c.method === 'fork.importRefreshToken');
+    assert.ok(rpc);
+    assert.equal(rpc.refreshToken, '1//test-token');
+    assert.equal(rpc.alias, '公司备用号');
+    assert.equal(loadCount, 1);
+    assert.equal(closed, 1);
+
+    runtime.dispose();
+    assert.equal(dialog.querySelector('[data-testid="agy-fork-add-mode-tabs"]'), null);
+    assert.equal(nativeDesc.getAttribute('data-agy-fork-add-hidden'), null);
+  } finally {
+    runtime.dispose();
+  }
+});
