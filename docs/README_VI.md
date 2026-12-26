@@ -318,11 +318,33 @@ Các tiện ích dưới đây do tác giả cộng đồng duy trì và phát h
 
 ## Lịch sử phiên bản
 
+### v2.20.24
+
+**Sửa lỗi**
+- **quota** Sửa lỗi ước tính hạn mức vẫn có thể quá cao sau khi chu kỳ mới bắt đầu hoặc hạn mức được khôi phục giữa chu kỳ (#885)
+- **updates** Sửa lỗi không tải được bản cập nhật qua proxy trên một số phiên bản Node.js. Nếu cập nhật lên phiên bản này vẫn thất bại, hãy tạm tắt proxy rồi thử lại hoặc cài đặt thủ công (#886)
+- **proxy** Sửa lỗi không kết nối được qua proxy tới địa chỉ HTTPS nhập bằng địa chỉ IP (#874, PR #876)
+- **subagents** Sửa lỗi tác nhân phụ Codex hiển thị tổng mức dùng của cả lượt chạy như mức chiếm ngữ cảnh, có thể báo sai 100% (#871)
+
+### v2.20.23
+
+**Sửa lỗi**
+- **quota** Sửa lỗi ước tính hạn mức quá cao hoặc hiển thị `-` sau khi hạn mức được khôi phục giữa chu kỳ, chẳng hạn đợt đặt lại Giáng sinh (#862, #865)
+- **quota** Sửa lỗi ước tính quá cao khi hạn mức bị trừ trễ vài phút và bị nhầm là mức dùng của thiết bị khác (#857)
+- **compatibility** Sửa lỗi plugin không hiển thị và báo sai là không tương thích sau khi khởi động trên máy cấu hình thấp (#858)
+- **fonts** Sửa lỗi có thể bị treo khi kéo thanh cuộn của danh sách phông chữ (#838)
+- **remote-control** Giảm tình trạng bị treo khi tải tin nhắn cũ trong cuộc trò chuyện trên thiết bị khác (#845)
+- **progress** Sửa lỗi danh sách việc cũ chưa xong vẫn hiển thị sau khi các lượt trò chuyện sau đã kết thúc (#864)
+- **sync** Giảm lưu lượng của thư mục đồng bộ; lịch sử lớn được đồng bộ thưa hơn (#850)
+
 ### v2.20.22
 
 **Sửa lỗi**
 - **fonts** Sửa lỗi ứng dụng bị treo khi mở danh sách phông chữ trên máy cài nhiều phông chữ (#838, PR #848)
 - **remote-control** Sửa lỗi cuộc trò chuyện trên thiết bị khác cứ hiển thị đang tải và tin nhắn cũ thường không tải được (#845, PR #849)
+
+<details>
+<summary>v2.20.21 / v2.20.0</summary>
 
 ### v2.20.21
 
@@ -341,9 +363,6 @@ Các tiện ích dưới đây do tác giả cộng đồng duy trì và phát h
 - **overview** Sửa lỗi bảng tổng quan biến mất sau khi di chuyển cửa sổ giữa các màn hình có tỷ lệ hiển thị khác nhau (PR #832)
 - **proxy** Sửa lỗi proxy chỉ có mật khẩu bị mất mật khẩu và không kết nối được sau khi khởi động lại trong ứng dụng (PR #827)
 - **subagents** Sửa lỗi cuộc trò chuyện ban đầu bị đánh thức khi cuộc trò chuyện khác đã tiếp quản việc chờ tác nhân phụ bên ngoài (#828)
-
-<details>
-<summary>v2.20.19 / v2.20.0</summary>
 
 ### v2.20.19
 

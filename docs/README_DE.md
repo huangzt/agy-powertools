@@ -318,11 +318,33 @@ Die folgenden Erweiterungen werden unabhängig von Community-Autoren gepflegt un
 
 ## Changelog
 
+### v2.20.24
+
+**Fehlerbehebungen**
+- **quota** Kontingentschätzungen sind nach Beginn eines neuen Zyklus oder einer Wiederherstellung mitten im Zyklus nicht mehr viel zu hoch (#885)
+- **updates** Updates lassen sich mit einigen Node.js-Versionen wieder über einen Proxy herunterladen. Falls das Update auf diese Version noch fehlschlägt, den Proxy vorübergehend ausschalten und erneut versuchen oder manuell installieren (#886)
+- **proxy** Als IP-Adresse eingetragene HTTPS-Endpunkte sind über einen Proxy wieder erreichbar (#874, PR #876)
+- **subagents** Codex-Subagenten zeigen den Gesamtverbrauch eines Laufs nicht mehr als Kontextnutzung an, was fälschlich 100 % ergeben konnte (#871)
+
+### v2.20.23
+
+**Fehlerbehebungen**
+- **quota** Kontingentschätzungen sind nach einer Wiederherstellung mitten im Zyklus, etwa dem Weihnachts-Reset, nicht mehr viel zu hoch oder `-` (#862, #865)
+- **quota** Um einige Minuten verspätet abgezogenes Kontingent wird nicht mehr als Nutzung eines anderen Geräts gewertet und treibt die Schätzung nicht mehr hoch (#857)
+- **compatibility** Auf langsameren Computern erscheint das Plugin nach dem Start wieder und meldet keine falsche Inkompatibilität mehr (#858)
+- **fonts** Ein mögliches Einfrieren beim Ziehen der Bildlaufleiste in der Schriftliste wurde behoben (#838)
+- **remote-control** Ältere Nachrichten in Unterhaltungen auf anderen Geräten bleiben beim Laden seltener hängen (#845)
+- **progress** Eine alte unfertige Aufgabenliste bleibt nach späteren Antworten nicht mehr im Aufgabenfortschritt stehen (#864)
+- **sync** Weniger Datenverkehr im Synchronisationsordner; große Verläufe werden seltener synchronisiert (#850)
+
 ### v2.20.22
 
 **Fehlerbehebungen**
 - **fonts** Die App friert beim Öffnen der Schriftliste nicht mehr ein, wenn viele Schriften installiert sind (#838, PR #848)
 - **remote-control** Unterhaltungen auf anderen Geräten bleiben nicht mehr im Ladezustand hängen, und ältere Nachrichten werden wieder geladen (#845, PR #849)
+
+<details>
+<summary>v2.20.21 / v2.20.0</summary>
 
 ### v2.20.21
 
@@ -341,9 +363,6 @@ Die folgenden Erweiterungen werden unabhängig von Community-Autoren gepflegt un
 - **overview** Das Übersichtsfenster verschwindet nicht mehr, wenn das Fenster zwischen Bildschirmen mit unterschiedlicher Skalierung verschoben wird (PR #832)
 - **proxy** Proxys nur mit Passwort verlieren ihr Passwort nach einem Neustart aus der App nicht mehr und verbinden sich wieder (PR #827)
 - **subagents** Es wird nicht mehr die ursprüngliche Unterhaltung geweckt, wenn eine andere das Warten auf einen externen Subagenten übernommen hat (#828)
-
-<details>
-<summary>v2.20.19 / v2.20.0</summary>
 
 ### v2.20.19
 
